@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Product } from '@/data/products';
+import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { getCategories, Category } from '@/services/api';
 import {
   ChevronRight,
@@ -25,6 +26,7 @@ export interface CategoryTemplateProps {
   initialProductType?: string;
   initialSchoolLevel?: string;
   showBanner?: boolean;
+  isLoading?: boolean;
 }
 
 export default function CategoryTemplate({
@@ -38,6 +40,7 @@ export default function CategoryTemplate({
   initialProductType,
   initialSchoolLevel,
   showBanner = true,
+  isLoading = false,
 }: CategoryTemplateProps) {
   // Drawer open state (smooth left-to-right transition or static sidebar)
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
@@ -1082,7 +1085,16 @@ export default function CategoryTemplate({
 
           {/* Product Cards Grid */}
           <div className="flex-1 min-w-0">
-            {filteredProducts.length === 0 ? (
+            {isLoading ? (
+              <ProductGridSkeleton
+                count={8}
+                className={`grid gap-4 sm:gap-6 ${
+                  isFilterDrawerOpen
+                    ? 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3'
+                    : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+                }`}
+              />
+            ) : filteredProducts.length === 0 ? (
               <div className="bg-white rounded-3xl p-16 text-center border border-gray-100 shadow-sm space-y-4 my-4">
                 <div className="w-16 h-16 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center mx-auto">
                   <SlidersHorizontal className="w-8 h-8" />

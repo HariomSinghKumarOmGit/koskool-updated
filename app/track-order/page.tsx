@@ -15,19 +15,34 @@ import {
   Navigation,
   Clock,
   ExternalLink,
+  RefreshCw,
+  XCircle,
 } from 'lucide-react';
 import { getOrderByIdOrNumber, Order, OrderStatus } from '@/services/api';
 
 const ORDER_STEPS: OrderStatus[] = [
-  'Order Placed',
-  'Order Confirmed',
+  'Pending',
+  'Confirmed',
   'Processing',
-  'Packed',
   'Shipped',
-  'In Transit',
-  'Out for Delivery',
   'Delivered',
 ];
+
+function normalizeOrderStatus(status: OrderStatus): OrderStatus {
+  switch (status) {
+    case 'Order Placed':
+      return 'Pending';
+    case 'Order Confirmed':
+      return 'Confirmed';
+    case 'Packed':
+      return 'Processing';
+    case 'In Transit':
+    case 'Out for Delivery':
+      return 'Shipped';
+    default:
+      return status;
+  }
+}
 
 function TrackOrderContent() {
   const searchParams = useSearchParams();
@@ -38,6 +53,7 @@ function TrackOrderContent() {
   const [orderData, setOrderData] = useState<Order | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Automatically track if orderId was passed in URL query
   useEffect(() => {
@@ -46,26 +62,81 @@ function TrackOrderContent() {
     }
   }, [initialOrderId]);
 
-  const trackOrder = async (orderIdToTrack: string) => {
+  const trackOrder = async (orderIdToTrack: string, silent = false) => {
     if (!orderIdToTrack.trim()) return;
-    setNotFound(false);
-    setLoading(true);
+    if (!silent) {
+      setNotFound(false);
+      setLoading(true);
+    } else {
+      setRefreshing(true);
+    }
 
     try {
       const order = await getOrderByIdOrNumber(orderIdToTrack.trim());
       if (order) {
         setOrderData(order);
-      } else {
+        setNotFound(false);
+      } else if (!silent) {
         setOrderData(null);
         setNotFound(true);
       }
     } catch {
-      setOrderData(null);
-      setNotFound(true);
+      if (!silent) {
+        setOrderData(null);
+        setNotFound(true);
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
+
+  // Auto-refresh when admin updates orders (same tab, cross-tab, focus, or periodic poll)
+  useEffect(() => {
+    const activeId = orderData?.order_number || orderNumber.trim();
+    if (!orderData || !activeId) return;
+
+    const refresh = () => trackOrder(activeId, true);
+
+    const handleDataUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail?.topic || detail.topic === 'orders') refresh();
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key || e.key.includes('orders')) refresh();
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+
+    window.addEventListener('koskool_data_updated', handleDataUpdated);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('koskool_orders_channel');
+        bc.onmessage = () => refresh();
+      } catch {
+        // ignore
+      }
+    }
+
+    const interval = setInterval(refresh, 15000);
+
+    return () => {
+      window.removeEventListener('koskool_data_updated', handleDataUpdated);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
+      clearInterval(interval);
+    };
+  }, [orderData?.order_number, orderNumber]);
 
   const handleTrackSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,15 +238,27 @@ function TrackOrderContent() {
                   </p>
                 </div>
 
-                <div className="text-left sm:text-right">
-                  <span
-                    className={`inline-block text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full border ${getStatusBadgeClass(
-                      orderData.status
-                    )}`}
-                  >
-                    {orderData.status}
-                  </span>
-                  <span className="text-[11px] text-gray-400 block pt-1">
+                <div className="text-left sm:text-right flex flex-col sm:items-end gap-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-block text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full border ${getStatusBadgeClass(
+                        orderData.status
+                      )}`}
+                    >
+                      {orderData.status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => trackOrder(orderData.order_number, true)}
+                      disabled={refreshing}
+                      title="Refresh live tracking status"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-gray-200 hover:border-brand-300 text-[11px] font-bold text-gray-600 hover:text-brand-600 transition"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin text-brand-600' : ''}`} />
+                      <span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-gray-400 block pt-0.5">
                     Amount: <strong className="text-navy-950">₹{orderData.total_amount}</strong> ({orderData.items.length} items)
                   </span>
                 </div>
@@ -228,81 +311,141 @@ function TrackOrderContent() {
               )}
 
               {/* Live Vertical Timeline */}
-              <div className="py-2">
-                <h4 className="text-xs font-black uppercase text-navy-950 tracking-wider mb-6">
+              <div className="py-2 space-y-6">
+                <h4 className="text-xs font-black uppercase text-navy-950 tracking-wider">
                   Delivery Timeline &amp; Factory Updates
                 </h4>
 
-                <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
-                  {ORDER_STEPS.map((step, idx) => {
-                    const currentStepIndex = ORDER_STEPS.indexOf(orderData.status as any);
-                    const isDone = currentStepIndex >= idx;
-                    const isCurrent = orderData.status === step;
+                {orderData.status === 'Cancelled' ? (
+                  <div className="p-4 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3">
+                    <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <h5 className="text-xs font-black uppercase text-red-800">Order Cancelled</h5>
+                      {orderData.updated_at && (
+                        <span className="text-[10px] font-mono text-red-600 block">
+                          {new Date(orderData.updated_at).toLocaleDateString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      )}
+                      {orderData.tracking_notes && (
+                        <p className="text-xs text-red-700">{orderData.tracking_notes}</p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
+                    {ORDER_STEPS.map((step, idx) => {
+                      const normalizedStatus = normalizeOrderStatus(orderData.status);
+                      const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
+                      const isDone = currentStepIndex >= idx;
+                      const isCurrent = normalizedStatus === step;
 
-                    // Match with timestamped history records
-                    const updateRecord = orderData.tracking_history?.find((h) => h.status === step);
+                      // Match with latest timestamped history record for this step
+                      const updateRecord = [...(orderData.tracking_history || [])]
+                        .reverse()
+                        .find((h) => normalizeOrderStatus(h.status) === step);
 
-                    return (
-                      <div key={step} className="relative flex items-start gap-4">
-                        <div
-                          className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
-                            isDone
-                              ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
-                              : 'bg-white border-gray-300 text-gray-300'
-                          }`}
-                        >
-                          {isDone ? (
-                            <Check className="w-3 h-3 stroke-[3]" />
-                          ) : (
-                            <span className="text-[9px] font-bold">{idx + 1}</span>
-                          )}
-                        </div>
-
-                        <div className="space-y-0.5 flex-1">
-                          <div className="flex items-center gap-2">
-                            <h5
-                              className={`text-xs font-bold ${
-                                isCurrent
-                                  ? 'text-brand-600'
-                                  : isDone
-                                  ? 'text-navy-950'
-                                  : 'text-gray-400'
-                              }`}
-                            >
-                              {step}
-                            </h5>
-                            {isCurrent && (
-                              <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
-                                Current Status
-                              </span>
+                      return (
+                        <div key={step} className="relative flex items-start gap-4">
+                          <div
+                            className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
+                              isDone
+                                ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
+                                : 'bg-white border-gray-300 text-gray-300'
+                            }`}
+                          >
+                            {isDone ? (
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            ) : (
+                              <span className="text-[9px] font-bold">{idx + 1}</span>
                             )}
                           </div>
 
-                          {updateRecord?.update_time && (
-                            <span className="text-[10px] text-gray-400 block font-mono">
-                              {new Date(updateRecord.update_time).toLocaleDateString([], {
-                                month: 'short',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
+                          <div className="space-y-0.5 flex-1">
+                            <div className="flex items-center gap-2">
+                              <h5
+                                className={`text-xs font-bold ${
+                                  isCurrent
+                                    ? 'text-brand-600'
+                                    : isDone
+                                    ? 'text-navy-950'
+                                    : 'text-gray-400'
+                                }`}
+                              >
+                                {step}
+                              </h5>
+                              {isCurrent && (
+                                <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
+                                  Current Status
+                                </span>
+                              )}
+                            </div>
+
+                            {(() => {
+                              const stepTime = updateRecord?.update_time || (isCurrent ? orderData.updated_at : undefined);
+                              if (!stepTime) return null;
+                              return (
+                                <span className="text-[10px] text-gray-400 block font-mono">
+                                  {new Date(stepTime).toLocaleDateString([], {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              );
+                            })()}
+
+                            {updateRecord?.notes ? (
+                              <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                                {updateRecord.notes}
+                              </p>
+                            ) : isCurrent && orderData.tracking_notes ? (
+                              <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                                {orderData.tracking_notes}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Detailed Activity Log (shows every update from admin) */}
+                {orderData.tracking_history && orderData.tracking_history.length > 0 && (
+                  <div className="pt-4 border-t border-gray-100 space-y-2.5">
+                    <h5 className="text-[11px] font-black uppercase text-gray-500 tracking-wider">
+                      Detailed Dispatch &amp; Activity Log ({orderData.tracking_history.length})
+                    </h5>
+                    <div className="space-y-2">
+                      {[...orderData.tracking_history].reverse().map((trk, i) => (
+                        <div key={trk.id || i} className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-navy-950">{trk.status}</span>
+                            <span className="text-[10px] font-mono text-gray-400">
+                              {new Date(trk.update_time).toLocaleString([], {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
                               })}
                             </span>
+                          </div>
+                          {trk.courier_name && (
+                            <p className="text-[11px] text-gray-600">
+                              Courier: <strong>{trk.courier_name}</strong>
+                              {trk.tracking_id ? ` • AWB: ${trk.tracking_id}` : ''}
+                            </p>
                           )}
-
-                          {updateRecord?.notes ? (
-                            <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
-                              {updateRecord.notes}
-                            </p>
-                          ) : isCurrent && orderData.tracking_notes ? (
-                            <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
-                              {orderData.tracking_notes}
-                            </p>
-                          ) : null}
+                          {trk.notes && <p className="text-[11px] text-gray-600">{trk.notes}</p>}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

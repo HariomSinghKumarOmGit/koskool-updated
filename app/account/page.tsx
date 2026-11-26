@@ -46,15 +46,28 @@ import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicke
 type TabType = 'profile' | 'addresses' | 'billing' | 'orders' | 'tracking';
 
 const ORDER_STEPS: OrderStatus[] = [
-  'Order Placed',
-  'Order Confirmed',
+  'Pending',
+  'Confirmed',
   'Processing',
-  'Packed',
   'Shipped',
-  'In Transit',
-  'Out for Delivery',
   'Delivered',
 ];
+
+function normalizeOrderStatus(status: OrderStatus): OrderStatus {
+  switch (status) {
+    case 'Order Placed':
+      return 'Pending';
+    case 'Order Confirmed':
+      return 'Confirmed';
+    case 'Packed':
+      return 'Processing';
+    case 'In Transit':
+    case 'Out for Delivery':
+      return 'Shipped';
+    default:
+      return status;
+  }
+}
 
 function AccountContent() {
   const router = useRouter();
@@ -163,6 +176,11 @@ function AccountContent() {
       ]);
       setAddresses(addrList);
       setOrders(orderList);
+      setTrackingOrder((prev) => {
+        if (!prev) return prev;
+        const refreshed = orderList.find((o) => o.id === prev.id || o.order_number === prev.order_number);
+        return refreshed || prev;
+      });
     } catch (err) {
       console.error('Failed to load account data:', err);
     } finally {
@@ -174,13 +192,35 @@ function AccountContent() {
     loadCustomerData();
   }, [user]);
 
-  // Listen for broadcast data updates (e.g. from admin panel updates)
+  // Listen for broadcast data updates (same-tab & cross-tab from admin panel)
   useEffect(() => {
     const handleUpdate = () => {
       loadCustomerData();
     };
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key || e.key.includes('orders')) handleUpdate();
+    };
+
     window.addEventListener('koskool_data_updated', handleUpdate);
-    return () => window.removeEventListener('koskool_data_updated', handleUpdate);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleUpdate);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('koskool_orders_channel');
+        bc.onmessage = handleUpdate;
+      } catch {
+        // ignore
+      }
+    }
+
+    return () => {
+      window.removeEventListener('koskool_data_updated', handleUpdate);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleUpdate);
+      if (bc) bc.close();
+    };
   }, [user]);
 
   // Handle Profile Save
@@ -850,12 +890,15 @@ function AccountContent() {
 
                       <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
                         {ORDER_STEPS.map((step, idx) => {
-                          const currentStepIndex = ORDER_STEPS.indexOf(trackingOrder.status as any);
+                          const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
+                          const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
                           const isDone = currentStepIndex >= idx;
-                          const isCurrent = trackingOrder.status === step;
+                          const isCurrent = normalizedStatus === step;
 
-                          // Find any matching recorded history updates
-                          const updateRecord = trackingOrder.tracking_history?.find((h) => h.status === step);
+                          // Find latest matching recorded history update
+                          const updateRecord = [...(trackingOrder.tracking_history || [])]
+                            .reverse()
+                            .find((h) => normalizeOrderStatus(h.status) === step);
 
                           return (
                             <div key={step} className="relative flex items-start gap-4">
@@ -1392,11 +1435,14 @@ function AccountContent() {
 
               <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
                 {ORDER_STEPS.map((step, idx) => {
-                  const currentStepIndex = ORDER_STEPS.indexOf(trackingOrder.status as any);
+                  const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
+                  const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
                   const isDone = currentStepIndex >= idx;
-                  const isCurrent = trackingOrder.status === step;
+                  const isCurrent = normalizedStatus === step;
 
-                  const updateRecord = trackingOrder.tracking_history?.find((h) => h.status === step);
+                  const updateRecord = [...(trackingOrder.tracking_history || [])]
+                    .reverse()
+                    .find((h) => normalizeOrderStatus(h.status) === step);
 
                   return (
                     <div key={step} className="relative flex items-start gap-4">

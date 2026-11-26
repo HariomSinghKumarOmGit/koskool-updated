@@ -392,7 +392,16 @@ CREATE POLICY "Users can view own order tracking" ON public.order_tracking_updat
         EXISTS (
             SELECT 1 FROM public.orders 
             WHERE orders.id = order_tracking_updates.order_id 
-            AND (orders.user_id = auth.uid() OR auth.jwt() ->> 'email' = 'admin@gmail.com')
+            AND (orders.user_id = auth.uid() OR orders.user_id IS NULL OR auth.jwt() ->> 'email' = 'admin@gmail.com')
+        )
+    );
+
+DROP POLICY IF EXISTS "Users can insert initial order tracking" ON public.order_tracking_updates;
+CREATE POLICY "Users can insert initial order tracking" ON public.order_tracking_updates
+    FOR INSERT WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.orders 
+            WHERE orders.id = order_tracking_updates.order_id
         )
     );
 

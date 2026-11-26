@@ -64,13 +64,21 @@ export default function GoogleMapsAddressPicker({
   const mapInstanceRef = useRef<any>(null);
   const markerInstanceRef = useRef<any>(null);
 
-  // Sync back to parent whenever address changes
+  const onAddressChangeRef = useRef(onAddressChange);
+  onAddressChangeRef.current = onAddressChange;
+  const isFirstRenderRef = useRef(true);
+
+  useEffect(() => {
+    if (isFirstRenderRef.current) {
+      isFirstRenderRef.current = false;
+      return;
+    }
+    onAddressChangeRef.current(address);
+  }, [address]);
+
+  // Update local address state; parent is notified via effect above
   const updateAddress = (updates: Partial<CustomerAddress>) => {
-    setAddress((prev) => {
-      const next = { ...prev, ...updates };
-      onAddressChange(next);
-      return next;
-    });
+    setAddress((prev) => ({ ...prev, ...updates }));
   };
 
   // 1. Load Google Maps JS Script if API key is provided

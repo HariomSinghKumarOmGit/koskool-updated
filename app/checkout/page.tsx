@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useCart } from '@/context/CartContext';
@@ -31,7 +31,7 @@ import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicke
 import AddressCard from '@/components/address/AddressCard';
 
 export default function CheckoutPage() {
-  const { user, isVerified, openAuthModal, resendVerificationEmail, guestProfile, updateGuestProfile } = useAuth();
+  const { user, isVerified, isLoading, openAuthModal, resendVerificationEmail, guestProfile, updateGuestProfile } = useAuth();
   const {
     items,
     subtotal,
@@ -56,6 +56,7 @@ export default function CheckoutPage() {
   const [selectedBillingAddressId, setSelectedBillingAddressId] = useState<string>('');
   const [showNewShippingPicker, setShowNewShippingPicker] = useState(false);
   const [showNewBillingPicker, setShowNewBillingPicker] = useState(false);
+  const userToggledShippingPickerRef = useRef(false);
 
   // Address Forms
   const [newShippingAddress, setNewShippingAddress] = useState<Partial<CustomerAddress>>({
@@ -87,6 +88,8 @@ export default function CheckoutPage() {
   const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
   const [saveShippingToProfile, setSaveShippingToProfile] = useState(true);
   const [saveBillingToProfile, setSaveBillingToProfile] = useState(true);
+  const [savingAddressType, setSavingAddressType] = useState<'shipping' | 'billing' | null>(null);
+  const [addressError, setAddressError] = useState<{ shipping?: string; billing?: string }>({});
 
   // Payment & Promo
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'upi' | 'card' | 'netbanking'>('cod');
@@ -101,6 +104,13 @@ export default function CheckoutPage() {
   const [resendingEmail, setResendingEmail] = useState(false);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
 
+  // Prompt sign-in if an unauthenticated user lands on /checkout directly
+  useEffect(() => {
+    if (!isLoading && !user && !orderPlaced) {
+      openAuthModal();
+    }
+  }, [isLoading, user, orderPlaced]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Reset window scroll position to top when checkout page opens
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -114,19 +124,23 @@ export default function CheckoutPage() {
   }, [orderPlaced]);
 
   // Load Saved Addresses (locally for guest or Supabase for logged in)
+  const userId = user?.id || 'guest';
   useEffect(() => {
+    let cancelled = false;
     async function loadAddresses() {
-      const targetUserId = user ? user.id : 'guest';
       setLoadingAddresses(true);
       try {
-        const addresses = await getCustomerAddresses(targetUserId);
+        const addresses = await getCustomerAddresses(userId);
+        if (cancelled) return;
 
         if (addresses && addresses.length > 0) {
           setSavedAddresses(addresses);
           const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
-          setSelectedShippingAddressId(defaultAddr.id);
-          setSelectedBillingAddressId(defaultAddr.id);
-          setShowNewShippingPicker(false);
+          setSelectedShippingAddressId((prev) => prev || defaultAddr.id);
+          setSelectedBillingAddressId((prev) => prev || defaultAddr.id);
+          if (!userToggledShippingPickerRef.current) {
+            setShowNewShippingPicker(false);
+          }
         } else {
           setSavedAddresses([]);
           setShowNewShippingPicker(true);
@@ -134,12 +148,15 @@ export default function CheckoutPage() {
       } catch (err) {
         console.error('Failed to load customer addresses:', err);
       } finally {
-        setLoadingAddresses(false);
+        if (!cancelled) setLoadingAddresses(false);
       }
     }
 
     loadAddresses();
-  }, [user]);
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   // Initialize and sync guest personal information
   useEffect(() => {
@@ -221,6 +238,74 @@ export default function CheckoutPage() {
     if (res.success) setPromoInput('');
   };
 
+  const handleSaveNewAddress = async (kind: 'shipping' | 'billing') => {
+    const draft = kind === 'shipping' ? newShippingAddress : newBillingAddress;
+    const recipientName = (draft.name || user?.name || guestName || '').trim();
+    const recipientPhone = (draft.phone || user?.phone || guestPhone || '').trim();
+    const streetArea = (draft.street_area || '').trim();
+    const city = (draft.city || '').trim();
+    const state = (draft.state || '').trim();
+    const pincode = (draft.pincode || '').trim();
+
+    if (!recipientName || !recipientPhone || !streetArea || !city || !state || !pincode) {
+      setAddressError((prev) => ({
+        ...prev,
+        [kind]: 'Please fill out Full Name, Phone Number, Street / Area, City, State, and PIN Code.',
+      }));
+      return;
+    }
+
+    setAddressError((prev) => ({ ...prev, [kind]: undefined }));
+    setSavingAddressType(kind);
+    try {
+      const targetUserId = user ? user.id : 'guest';
+      const result = await saveCustomerAddress(targetUserId, {
+        ...draft,
+        name: recipientName,
+        phone: recipientPhone,
+        street_area: streetArea,
+        city,
+        state,
+        pincode,
+        address_type: kind,
+        is_default: savedAddresses.length === 0,
+      });
+
+      const updated = await getCustomerAddresses(targetUserId);
+      setSavedAddresses(updated.length > 0 ? updated : [result.address]);
+
+      const blankDraft: Partial<CustomerAddress> = {
+        name: user?.name || guestName || '',
+        phone: user?.phone || guestPhone || '',
+        house_flat: '',
+        street_area: '',
+        landmark: '',
+        city: 'Delhi',
+        state: 'Delhi',
+        pincode: '',
+        country: 'India',
+        address_type: kind,
+      };
+
+      if (kind === 'shipping') {
+        setSelectedShippingAddressId(result.address.id);
+        setShowNewShippingPicker(false);
+        setNewShippingAddress(blankDraft);
+      } else {
+        setSelectedBillingAddressId(result.address.id);
+        setShowNewBillingPicker(false);
+        setNewBillingAddress(blankDraft);
+      }
+    } catch {
+      setAddressError((prev) => ({
+        ...prev,
+        [kind]: 'Failed to save address. Please try again.',
+      }));
+    } finally {
+      setSavingAddressType(null);
+    }
+  };
+
   const handleResendVerification = async () => {
     if (!user?.email) return;
     setResendingEmail(true);
@@ -243,9 +328,41 @@ export default function CheckoutPage() {
     e.preventDefault();
     setSubmitError('');
 
+    if (!user) {
+      setSubmitError('Please sign in or create an account to complete checkout.');
+      openAuthModal();
+      return;
+    }
+
+    // Resolve selected saved addresses first so their contact info can be used as fallback
+    const selectedShippingAddress =
+      !showNewShippingPicker && selectedShippingAddressId
+        ? savedAddresses.find((a) => a.id === selectedShippingAddressId)
+        : undefined;
+    const selectedBillingAddress =
+      !billingSameAsShipping && !showNewBillingPicker && selectedBillingAddressId
+        ? savedAddresses.find((a) => a.id === selectedBillingAddressId)
+        : undefined;
+
     // Determine final customer details
-    const finalCustomerName = (user?.name || guestName || newShippingAddress.name || '').trim();
-    const finalCustomerPhone = (user?.phone || guestPhone || newShippingAddress.phone || '').trim();
+    const finalCustomerName = (
+      user?.name ||
+      guestName ||
+      selectedShippingAddress?.name ||
+      newShippingAddress.name ||
+      selectedBillingAddress?.name ||
+      newBillingAddress.name ||
+      ''
+    ).trim();
+    const finalCustomerPhone = (
+      user?.phone ||
+      guestPhone ||
+      selectedShippingAddress?.phone ||
+      newShippingAddress.phone ||
+      selectedBillingAddress?.phone ||
+      newBillingAddress.phone ||
+      ''
+    ).trim();
     const finalCustomerEmail = (user?.email || guestEmail || '').trim();
 
     if (!finalCustomerName) {
@@ -474,6 +591,50 @@ export default function CheckoutPage() {
     );
   }
 
+  if (isLoading) {
+    return (
+      <div className="bg-[#fbfbfb] min-h-screen py-16 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 border-2 border-navy-950 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs font-semibold text-gray-500">Checking account session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="bg-[#fbfbfb] min-h-screen py-16 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+        <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-lg text-center space-y-5">
+          <div className="w-14 h-14 rounded-full bg-navy-950/5 text-navy-950 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-black text-navy-950">Sign In Required for Checkout</h1>
+            <p className="text-xs text-gray-600 leading-relaxed">
+              Please sign in or create an account to enter your shipping &amp; billing details and place your order.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => openAuthModal()}
+              className="flex-1 bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold py-3.5 px-6 rounded-xl shadow transition"
+            >
+              Sign In / Register
+            </button>
+            <Link
+              href="/cart"
+              className="flex-1 bg-gray-100 hover:bg-gray-200 text-navy-950 text-xs font-bold py-3.5 px-6 rounded-xl transition inline-flex items-center justify-center"
+            >
+              Back to Cart
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-[#fbfbfb] min-h-screen py-8 overflow-x-hidden w-full max-w-full">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -542,12 +703,7 @@ export default function CheckoutPage() {
                 <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
                   1. Customer Information
                 </h2>
-                {user ? (
-                  <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Verified Account (Cloud Synced)</span>
-                  </span>
-                ) : (
+                {!user && (
                   <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>Saved Locally on Device</span>
@@ -631,7 +787,10 @@ export default function CheckoutPage() {
                 {savedAddresses.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowNewShippingPicker(!showNewShippingPicker)}
+                    onClick={() => {
+                      userToggledShippingPickerRef.current = true;
+                      setShowNewShippingPicker(!showNewShippingPicker);
+                    }}
                     className="text-xs font-bold text-red-600 hover:text-red-700 inline-flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -657,7 +816,10 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    onClick={() => setShowNewShippingPicker(true)}
+                    onClick={() => {
+                      userToggledShippingPickerRef.current = true;
+                      setShowNewShippingPicker(true);
+                    }}
                     className="w-full py-2.5 rounded-xl border border-dashed border-gray-300 text-xs font-bold text-gray-600 hover:text-navy-950 hover:border-gray-400 transition flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-4 h-4 text-brand-600" />
@@ -684,6 +846,38 @@ export default function CheckoutPage() {
                       Save this shipping address {user ? 'to my profile (Cloud)' : 'locally on this device'} for future orders
                     </span>
                   </label>
+
+                  {addressError.shipping && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{addressError.shipping}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveNewAddress('shipping')}
+                      disabled={savingAddressType === 'shipping'}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold shadow-sm transition disabled:opacity-60"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{savingAddressType === 'shipping' ? 'Saving Address...' : 'Save & Use This Address'}</span>
+                    </button>
+
+                    {savedAddresses.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddressError((prev) => ({ ...prev, shipping: undefined }));
+                          setShowNewShippingPicker(false);
+                        }}
+                        className="px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -752,6 +946,38 @@ export default function CheckoutPage() {
                           Save this billing address {user ? 'to my profile (Cloud)' : 'locally on this device'}
                         </span>
                       </label>
+
+                      {addressError.billing && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>{addressError.billing}</span>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveNewAddress('billing')}
+                          disabled={savingAddressType === 'billing'}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold shadow-sm transition disabled:opacity-60"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{savingAddressType === 'billing' ? 'Saving Address...' : 'Save & Use This Address'}</span>
+                        </button>
+
+                        {savedAddresses.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddressError((prev) => ({ ...prev, billing: undefined }));
+                              setShowNewBillingPicker(false);
+                            }}
+                            className="px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

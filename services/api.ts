@@ -169,6 +169,15 @@ export function broadcastDataChange(topic?: string) {
     window.dispatchEvent(new CustomEvent('koskool_categories_updated'));
     window.dispatchEvent(new CustomEvent('koskool_products_updated'));
     window.dispatchEvent(new CustomEvent('koskool_banner_showcase_updated'));
+    if (topic === 'orders' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel('koskool_orders_channel');
+        ch.postMessage({ topic: 'orders', timestamp: Date.now() });
+        ch.close();
+      } catch {
+        // ignore
+      }
+    }
   }
 }
 
@@ -1649,6 +1658,41 @@ export async function setDefaultCustomerAddress(
 // ==========================================
 // 6. ORDERS & DELIVERIES API
 // ==========================================
+function buildSyncedTrackingHistory(
+  order: Order,
+  dbTracking?: OrderTrackingUpdate[] | null,
+  cachedOrder?: Order
+): OrderTrackingUpdate[] {
+  const baseHistory: OrderTrackingUpdate[] =
+    dbTracking && dbTracking.length > 0
+      ? dbTracking
+      : cachedOrder?.tracking_history && cachedOrder.tracking_history.length > 0
+      ? [...cachedOrder.tracking_history]
+      : order.tracking_history && order.tracking_history.length > 0
+      ? [...order.tracking_history]
+      : [];
+
+  const lastEntry = baseHistory[baseHistory.length - 1];
+  const hasCurrentStatus =
+    lastEntry &&
+    lastEntry.status?.toLowerCase() === order.status?.toLowerCase();
+
+  if (!hasCurrentStatus && (order.status || order.tracking_notes)) {
+    baseHistory.push({
+      id: `trk-current-${order.id}-${order.status}`,
+      order_id: order.id,
+      status: order.status,
+      courier_name: order.courier_name || '',
+      tracking_id: order.tracking_id || '',
+      notes: order.tracking_notes || `Order status: ${order.status}`,
+      update_time: order.updated_at || order.created_at,
+      created_at: order.updated_at || order.created_at,
+    });
+  }
+
+  return baseHistory;
+}
+
 export async function getOrders(params?: {
   userId?: string;
   isGuest?: boolean;
@@ -1657,9 +1701,16 @@ export async function getOrders(params?: {
 }): Promise<Order[]> {
   const isGuest = params?.isGuest || params?.userId === 'guest';
 
-  // If fetching for guest, return locally saved guest orders
+  // If fetching for guest, return locally saved guest orders (merged with any admin updates in main cache)
   if (isGuest) {
-    let guestOrders = getCache<Order[]>('koskool_guest_orders', []);
+    const mainCache = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
+    let guestOrders = getCache<Order[]>('koskool_guest_orders', []).map((g) => {
+      const match = mainCache.find((m) => m.id === g.id || m.order_number === g.order_number);
+      if (match && new Date(match.updated_at || 0).getTime() >= new Date(g.updated_at || 0).getTime()) {
+        return { ...g, ...match };
+      }
+      return g;
+    });
     if (params?.status && params.status !== 'all') {
       guestOrders = guestOrders.filter((o) => o.status === params.status);
     }
@@ -1689,28 +1740,33 @@ export async function getOrders(params?: {
     }
 
     const { data, error } = await query;
-    if (!error && data && data.length > 0) {
+    if (!error && data) {
+      const prevCache = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
       // Enrich with tracking updates if order_tracking_updates exists
-      try {
-        const orderIds = data.map((o: any) => o.id);
-        const { data: trackData } = await supabase
-          .from('order_tracking_updates')
-          .select('*')
-          .in('order_id', orderIds)
-          .order('update_time', { ascending: true });
+      if (data.length > 0) {
+        try {
+          const orderIds = data.map((o: any) => o.id);
+          const { data: trackData } = await supabase
+            .from('order_tracking_updates')
+            .select('*')
+            .in('order_id', orderIds)
+            .order('update_time', { ascending: true });
 
-        if (trackData && trackData.length > 0) {
           const map = new Map<string, OrderTrackingUpdate[]>();
-          for (const tr of trackData) {
-            if (!map.has(tr.order_id)) map.set(tr.order_id, []);
-            map.get(tr.order_id)!.push(tr);
+          if (trackData && trackData.length > 0) {
+            for (const tr of trackData) {
+              if (!map.has(tr.order_id)) map.set(tr.order_id, []);
+              map.get(tr.order_id)!.push(tr);
+            }
           }
           data.forEach((o: any) => {
-            o.tracking_history = map.get(o.id) || o.tracking_history || [];
+            const dbHistory = map.get(o.id) || [];
+            const cachedOrder = prevCache.find((c) => c.id === o.id || c.order_number === o.order_number);
+            o.tracking_history = buildSyncedTrackingHistory(o, dbHistory, cachedOrder);
           });
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
       }
 
       setCache(LOCAL_STORAGE_ORDERS_KEY, data);
@@ -1749,32 +1805,50 @@ export async function getOrderByIdOrNumber(
 
   // Try fetching from Supabase
   try {
-    let query = supabase
-      .from('orders')
-      .select('*')
-      .or(`id.eq.${clean},order_number.eq.${clean}`)
-      .single();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
+    const query = supabase.from('orders').select('*');
+    const { data, error } = isUuid
+      ? await query.eq('id', clean).maybeSingle()
+      : await query.ilike('order_number', clean).maybeSingle();
 
-    const { data, error } = await query;
     if (!error && data) {
       if (userId && data.user_id && data.user_id !== userId) {
         return null; // unauthorized access attempt
       }
 
+      const cached = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
+      const cachedMatch = cached.find(
+        (c) => c.id === data.id || c.order_number?.toUpperCase() === data.order_number?.toUpperCase()
+      );
+
       // Fetch tracking updates
+      let dbTracking: OrderTrackingUpdate[] | null = null;
       try {
         const { data: tracking } = await supabase
           .from('order_tracking_updates')
           .select('*')
           .eq('order_id', data.id)
           .order('update_time', { ascending: true });
-
         if (tracking && tracking.length > 0) {
-          data.tracking_history = tracking;
+          dbTracking = tracking;
         }
       } catch {
-        // ignore
+        // ignore if order_tracking_updates table is unavailable
       }
+
+      data.tracking_history = buildSyncedTrackingHistory(data, dbTracking, cachedMatch);
+
+      // Keep local cache in sync with latest Supabase state
+      const updatedCache = [...cached];
+      const cacheIdx = updatedCache.findIndex(
+        (c) => c.id === data.id || c.order_number?.toUpperCase() === data.order_number?.toUpperCase()
+      );
+      if (cacheIdx > -1) {
+        updatedCache[cacheIdx] = { ...updatedCache[cacheIdx], ...data };
+      } else {
+        updatedCache.unshift(data);
+      }
+      setCache(LOCAL_STORAGE_ORDERS_KEY, updatedCache);
 
       return data;
     }
@@ -1818,7 +1892,7 @@ export async function createOrder(
   const initialTracking: OrderTrackingUpdate = {
     id: `trk-${Date.now()}`,
     order_id: orderId,
-    status: 'Order Placed',
+    status: 'Pending',
     notes: 'Order received and confirmed. Package queued for uniform quality inspection at Bawana facility.',
     update_time: now,
     created_at: now,
@@ -1862,21 +1936,55 @@ export async function createOrder(
     total_amount: orderPayload.total_amount || 0,
     payment_method: orderPayload.payment_method || 'cod',
     payment_status: orderPayload.payment_method === 'cod' ? 'Pending' : 'Paid',
-    status: 'Order Placed',
+    status: 'Pending',
     tracking_notes: initialTracking.notes,
     tracking_history: [initialTracking],
     created_at: now,
     updated_at: now,
   };
 
-  // 1. Insert order into Supabase orders table
+  // 1. Insert order into Supabase orders table (omit non-UUID id & non-column tracking_history)
   try {
-    // Attempt insert with complete schema fields
-    const { error: fullErr } = await supabase.from('orders').insert([newOrder]);
+    const fullDbPayload = {
+      order_number: newOrder.order_number,
+      user_id: newOrder.user_id,
+      customer_name: newOrder.customer_name,
+      customer_email: newOrder.customer_email,
+      customer_phone: newOrder.customer_phone,
+      delivery_address: newOrder.delivery_address,
+      shipping_address: newOrder.shipping_address,
+      billing_address: newOrder.billing_address,
+      city: newOrder.city,
+      state: newOrder.state,
+      pincode: newOrder.pincode,
+      latitude: newOrder.latitude,
+      longitude: newOrder.longitude,
+      items: newOrder.items,
+      subtotal: newOrder.subtotal,
+      discount_amount: newOrder.discount_amount,
+      promo_code: newOrder.promo_code || null,
+      shipping_cost: newOrder.shipping_cost,
+      total_amount: newOrder.total_amount,
+      payment_method: newOrder.payment_method,
+      payment_status: newOrder.payment_status,
+      status: newOrder.status,
+      tracking_notes: newOrder.tracking_notes,
+    };
 
-    if (fullErr) {
+    const { data: fullInserted, error: fullErr } = await supabase
+      .from('orders')
+      .insert([fullDbPayload])
+      .select()
+      .single();
+
+    if (!fullErr && fullInserted) {
+      newOrder.id = fullInserted.id;
+      newOrder.created_at = fullInserted.created_at || now;
+      newOrder.updated_at = fullInserted.updated_at || now;
+      initialTracking.order_id = fullInserted.id;
+    } else if (fullErr) {
       console.warn('Orders insert full schema notice:', fullErr.message);
-      // Fallback: insert with core fields if extra columns are not in schema cache yet
+      // Fallback: insert with core columns present in base orders table
       const coreOrderPayload = {
         order_number: newOrder.order_number,
         user_id: newOrder.user_id,
@@ -1890,14 +1998,27 @@ export async function createOrder(
         items: newOrder.items,
         subtotal: newOrder.subtotal,
         discount_amount: newOrder.discount_amount,
-        promo_code: newOrder.promo_code,
+        promo_code: newOrder.promo_code || null,
         shipping_cost: newOrder.shipping_cost,
         total_amount: newOrder.total_amount,
         payment_method: newOrder.payment_method,
         status: newOrder.status,
         tracking_notes: newOrder.tracking_notes,
       };
-      await supabase.from('orders').insert([coreOrderPayload]);
+      const { data: coreInserted, error: coreErr } = await supabase
+        .from('orders')
+        .insert([coreOrderPayload])
+        .select()
+        .single();
+
+      if (!coreErr && coreInserted) {
+        newOrder.id = coreInserted.id;
+        newOrder.created_at = coreInserted.created_at || now;
+        newOrder.updated_at = coreInserted.updated_at || now;
+        initialTracking.order_id = coreInserted.id;
+      } else if (coreErr) {
+        console.error('Orders core insert error:', coreErr.message);
+      }
     }
   } catch (err) {
     console.warn('Order database insert error:', err);
@@ -1962,7 +2083,7 @@ export async function addOrderTrackingUpdate(
     notes?: string;
     update_time?: string;
   }
-): Promise<{ success: boolean; trackingRecord?: OrderTrackingUpdate }> {
+): Promise<{ success: boolean; syncedToDb?: boolean; error?: string; trackingRecord?: OrderTrackingUpdate }> {
   const now = updateData.update_time || new Date().toISOString();
   const trackingRecord: OrderTrackingUpdate = {
     id: `trk-${Date.now()}`,
@@ -1975,6 +2096,9 @@ export async function addOrderTrackingUpdate(
     created_at: now,
   };
 
+  let syncedToDb = false;
+  let dbErrorMsg: string | undefined;
+
   // 1. Update orders table
   try {
     const orderUpdates: any = {
@@ -1982,17 +2106,35 @@ export async function addOrderTrackingUpdate(
       updated_at: now,
     };
     if (updateData.notes) orderUpdates.tracking_notes = updateData.notes;
-    if (updateData.tracking_id) orderUpdates.tracking_id = updateData.tracking_id;
-    if (updateData.courier_name) orderUpdates.courier_name = updateData.courier_name;
+    if (updateData.tracking_id !== undefined) orderUpdates.tracking_id = updateData.tracking_id;
+    if (updateData.courier_name !== undefined) orderUpdates.courier_name = updateData.courier_name;
 
-    await supabase.from('orders').update(orderUpdates).eq('id', orderId);
-  } catch (err) {
+    const { error: updErr } = await supabase.from('orders').update(orderUpdates).eq('id', orderId);
+    if (updErr) {
+      // Fallback to core columns if tracking_id/courier_name columns are not in schema
+      const coreUpdates: any = {
+        status: updateData.status,
+        updated_at: now,
+      };
+      if (updateData.notes) coreUpdates.tracking_notes = updateData.notes;
+      const { error: coreErr } = await supabase.from('orders').update(coreUpdates).eq('id', orderId);
+      if (coreErr) {
+        dbErrorMsg = coreErr.message;
+        console.warn('Orders update error:', coreErr.message);
+      } else {
+        syncedToDb = true;
+      }
+    } else {
+      syncedToDb = true;
+    }
+  } catch (err: any) {
+    dbErrorMsg = err?.message || 'Orders update failed';
     console.warn('Orders update error:', err);
   }
 
   // 2. Insert into order_tracking_updates table
   try {
-    await supabase.from('order_tracking_updates').insert([
+    const { error: trkErr } = await supabase.from('order_tracking_updates').insert([
       {
         order_id: orderId,
         status: updateData.status,
@@ -2002,29 +2144,38 @@ export async function addOrderTrackingUpdate(
         update_time: now,
       },
     ]);
-  } catch {
-    // ignore
+    if (trkErr) {
+      console.warn('Tracking history insert error:', trkErr.message);
+      if (!dbErrorMsg) dbErrorMsg = trkErr.message;
+    }
+  } catch (err: any) {
+    console.warn('Tracking history insert exception:', err);
   }
 
-  // 3. Update local cache
-  const cached = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, DEFAULT_ORDERS);
-  const idx = cached.findIndex((o) => o.id === orderId || o.order_number === orderId);
-  if (idx > -1) {
-    const existingHistory = cached[idx].tracking_history || [];
-    cached[idx] = {
-      ...cached[idx],
-      status: updateData.status,
-      tracking_id: updateData.tracking_id || cached[idx].tracking_id,
-      courier_name: updateData.courier_name || cached[idx].courier_name,
-      tracking_notes: updateData.notes || cached[idx].tracking_notes,
-      updated_at: now,
-      tracking_history: [...existingHistory, trackingRecord],
-    };
-    setCache(LOCAL_STORAGE_ORDERS_KEY, cached);
-  }
+  // 3. Update local caches (both main orders cache and guest orders cache)
+  const updateCacheList = (key: string, defaultVal: Order[]) => {
+    const list = getCache<Order[]>(key, defaultVal);
+    const idx = list.findIndex((o) => o.id === orderId || o.order_number === orderId);
+    if (idx > -1) {
+      const existingHistory = list[idx].tracking_history || [];
+      list[idx] = {
+        ...list[idx],
+        status: updateData.status,
+        tracking_id: updateData.tracking_id || list[idx].tracking_id,
+        courier_name: updateData.courier_name || list[idx].courier_name,
+        tracking_notes: updateData.notes || list[idx].tracking_notes,
+        updated_at: now,
+        tracking_history: [...existingHistory, trackingRecord],
+      };
+      setCache(key, list);
+    }
+  };
+
+  updateCacheList(LOCAL_STORAGE_ORDERS_KEY, DEFAULT_ORDERS);
+  updateCacheList('koskool_guest_orders', []);
 
   broadcastDataChange('orders');
-  return { success: true, trackingRecord };
+  return { success: true, syncedToDb, error: dbErrorMsg, trackingRecord };
 }
 
 export async function updateOrderStatus(
@@ -2155,7 +2306,7 @@ export async function getDashboardMetrics() {
   const totalProducts = productsRes.total;
   const totalCategories = categories.length;
   const totalOrders = orders.length;
-  const pendingOrders = orders.filter((o) => o.status === 'Pending').length;
+  const pendingOrders = orders.filter((o) => o.status === 'Pending' || o.status === 'Order Placed').length;
   const totalInquiries = inquiries.length;
   const unreadInquiries = inquiries.filter((i) => !i.is_read).length;
   const activePromos = promos.filter((p) => p.is_active).length;

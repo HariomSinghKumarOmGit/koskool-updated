@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Product, PRODUCTS } from '@/data/products';
 import { useCart } from '@/context/CartContext';
+import { useAuth } from '@/context/AuthContext';
 import ProductCard from '@/components/product/ProductCard';
 import ProductReviewsSection from '@/components/product/ProductReviewsSection';
 import { getColorStyle } from '@/data/colors';
@@ -31,6 +32,7 @@ interface ProductDetailViewProps {
 export default function ProductDetailView({ product: initialProduct, isHomePage = false }: ProductDetailViewProps) {
   const router = useRouter();
   const { addToCart, removePromoCode } = useCart();
+  const { user, openAuthModal } = useAuth();
 
   // Find featured or requested product
   const defaultProduct = PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') || PRODUCTS[0];
@@ -148,7 +150,11 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
     addToCart(product, selectedSize, selectedColour, quantity);
-    router.push('/checkout');
+    if (!user) {
+      openAuthModal(() => router.push('/checkout'));
+    } else {
+      router.push('/checkout');
+    }
   };
 
   // Color variants setup: use product variants, colours, or primaryColour without hardcoded fallbacks

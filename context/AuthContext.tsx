@@ -393,6 +393,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (data?.user) {
+        // Supabase returns a fake user with an empty identities array when the email is already registered & confirmed,
+        // and does NOT send a verification email in that case.
+        if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          return {
+            success: false,
+            error: 'An account with this email already exists. Please sign in instead, or use Forgot Password to reset your password.',
+          };
+        }
+
         // Create initial profile record with user's UUID
         try {
           await supabase.from('profiles').upsert([

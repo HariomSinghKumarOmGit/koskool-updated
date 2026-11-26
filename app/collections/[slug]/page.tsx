@@ -12,7 +12,8 @@ export default function CollectionPage() {
 
   const collectionInfo = getCollectionTitle(slug);
   const [dynamicCategory, setDynamicCategory] = useState<{ title: string; subtitle: string; badge?: string } | null>(null);
-  const [allProducts, setAllProducts] = useState<Product[]>(PRODUCTS);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState<boolean>(true);
 
   const loadCategoryMeta = useCallback(async () => {
     try {
@@ -38,11 +39,21 @@ export default function CollectionPage() {
   }, [slug, collectionInfo.subtitle]);
 
   const loadProducts = useCallback(() => {
-    getAllCatalogProducts().then((allDbProducts) => {
-      if (allDbProducts && allDbProducts.length > 0) {
-        setAllProducts(allDbProducts);
-      }
-    });
+    setLoadingProducts(true);
+    getAllCatalogProducts()
+      .then((allDbProducts) => {
+        if (allDbProducts && allDbProducts.length > 0) {
+          setAllProducts(allDbProducts);
+        } else {
+          setAllProducts((prev) => (prev.length > 0 ? prev : PRODUCTS));
+        }
+      })
+      .catch(() => {
+        setAllProducts((prev) => (prev.length > 0 ? prev : PRODUCTS));
+      })
+      .finally(() => {
+        setLoadingProducts(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -109,6 +120,7 @@ export default function CollectionPage() {
       initialProductType={initialProductType}
       initialSchoolLevel={initialSchoolLevel}
       showBanner={true}
+      isLoading={loadingProducts && allProducts.length === 0}
     />
   );
 }

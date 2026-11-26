@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Star, ShoppingCart, Check } from 'lucide-react';
 import { Product, PRODUCTS } from '@/data/products';
+import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { useCart } from '@/context/CartContext';
 import {
   getBannerShowcaseSections,
@@ -106,7 +107,8 @@ function BannerProductCard({ product }: { product: Product }) {
 
 export default function BannerSectionShowcase() {
   const [sections, setSections] = useState<BannerShowcaseSection[]>(DEFAULT_BANNER_SHOWCASE_SECTIONS);
-  const [catalog, setCatalog] = useState<Product[]>(PRODUCTS);
+  const [catalog, setCatalog] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
@@ -123,10 +125,17 @@ export default function BannerSectionShowcase() {
           }
           if (prods && prods.length > 0) {
             setCatalog(prods);
+          } else {
+            setCatalog((prev) => (prev.length > 0 ? prev : PRODUCTS));
           }
         }
       } catch (err) {
         console.error('Failed to load banner showcase sections:', err);
+        if (isMounted) {
+          setCatalog((prev) => (prev.length > 0 ? prev : PRODUCTS));
+        }
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
 
@@ -153,6 +162,17 @@ export default function BannerSectionShowcase() {
   const activeSections = sections
     .filter((sec) => sec.is_active !== false)
     .sort((a, b) => a.display_order - b.display_order);
+
+  if (loading && catalog.length === 0) {
+    return (
+      <div className="w-full space-y-12 sm:space-y-16 py-8">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="w-full aspect-[1000/500] sm:aspect-[5760/2345] rounded-2xl sm:rounded-3xl bg-gray-100 border border-gray-100 animate-pulse" />
+          <ProductGridSkeleton count={4} />
+        </section>
+      </div>
+    );
+  }
 
   if (activeSections.length === 0) return null;
 

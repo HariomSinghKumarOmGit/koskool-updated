@@ -4,6 +4,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { PRODUCTS, Product } from '@/data/products';
 import ProductCard from '@/components/product/ProductCard';
+import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getPreviewProducts } from '@/services/api';
 
@@ -12,18 +13,33 @@ export default function PopularBags() {
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
 
-  const [bagProducts, setBagProducts] = useState<Product[]>(() =>
-    PRODUCTS.filter((p) => p.productType === 'bags')
-  );
+  const [bagProducts, setBagProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
     const fetchBags = () => {
-      getPreviewProducts({ category: 'bags', limit: 8 }).then((items) => {
-        if (isMounted && items && items.length > 0) {
-          setBagProducts(items);
-        }
-      });
+      getPreviewProducts({ category: 'bags', limit: 8 })
+        .then((items) => {
+          if (!isMounted) return;
+          if (items && items.length > 0) {
+            setBagProducts(items);
+          } else {
+            setBagProducts((prev) =>
+              prev.length > 0 ? prev : PRODUCTS.filter((p) => p.productType === 'bags')
+            );
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setBagProducts((prev) =>
+              prev.length > 0 ? prev : PRODUCTS.filter((p) => p.productType === 'bags')
+            );
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
     };
 
     fetchBags();
@@ -81,13 +97,17 @@ export default function PopularBags() {
         </div>
 
         {/* Clean 2-Column Responsive Grid on Mobile - Zero Horizontal Scroll */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
-          {bagProducts.slice(0, 8).map((product) => (
-            <div key={product.id} className="w-full">
-              <ProductCard product={product} />
-            </div>
-          ))}
-        </div>
+        {loading && bagProducts.length === 0 ? (
+          <ProductGridSkeleton count={4} />
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+            {bagProducts.slice(0, 8).map((product) => (
+              <div key={product.id} className="w-full">
+                <ProductCard product={product} />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

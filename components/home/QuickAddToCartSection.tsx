@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { PRODUCTS, Product } from '@/data/products';
+import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { useCart } from '@/context/CartContext';
 import { getPreviewProducts } from '@/services/api';
 import {
@@ -21,18 +22,33 @@ export default function QuickAddToCartSection() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Quick items to display with live Supabase integration
-  const [quickItems, setQuickItems] = useState<Product[]>(() =>
-    PRODUCTS.filter((p) => p.isPopular).slice(0, 6)
-  );
+  const [quickItems, setQuickItems] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
     const fetchQuick = () => {
-      getPreviewProducts({ filter: 'popular', limit: 6 }).then((items) => {
-        if (isMounted && items && items.length > 0) {
-          setQuickItems(items);
-        }
-      });
+      getPreviewProducts({ filter: 'popular', limit: 6 })
+        .then((items) => {
+          if (!isMounted) return;
+          if (items && items.length > 0) {
+            setQuickItems(items);
+          } else {
+            setQuickItems((prev) =>
+              prev.length > 0 ? prev : PRODUCTS.filter((p) => p.isPopular).slice(0, 6)
+            );
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
+            setQuickItems((prev) =>
+              prev.length > 0 ? prev : PRODUCTS.filter((p) => p.isPopular).slice(0, 6)
+            );
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
     };
 
     fetchQuick();
@@ -192,6 +208,12 @@ export default function QuickAddToCartSection() {
         )}
 
         {/* Responsive Grid of Quick-Add Items - Zero Horizontal Scroll */}
+        {loading && quickItems.length === 0 ? (
+          <ProductGridSkeleton
+            count={4}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6"
+          />
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           {quickItems.map((product) => {
             const currentSize = getSelectedSize(product);
@@ -287,6 +309,7 @@ export default function QuickAddToCartSection() {
             );
           })}
         </div>
+        )}
       </div>
     </section>
   );

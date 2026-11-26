@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { PRODUCTS, Product } from '@/data/products';
 import ProductCard from '@/components/product/ProductCard';
+import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getPreviewProducts, getCategories, Category } from '@/services/api';
 
@@ -55,22 +56,38 @@ export default function PopularSchoolPicks() {
   ];
 
   // Load preview products with minimal images to save Supabase egress & client memory
-  const [products, setProducts] = useState<Product[]>(() => {
-    return PRODUCTS.filter((p) => p.isPopular).slice(0, 10);
-  });
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let isMounted = true;
     const fetchItems = () => {
+      setLoading(true);
       getPreviewProducts({
         filter: 'all',
         category: activeTab === 'all' ? 'all' : activeTab,
         limit: 12,
-      }).then((items) => {
-        if (isMounted && items && items.length > 0) {
-          setProducts(items);
-        }
-      });
+      })
+        .then((items) => {
+          if (!isMounted) return;
+          if (items && items.length > 0) {
+            setProducts(items);
+          } else if (activeTab === 'all') {
+            setProducts(PRODUCTS.filter((p) => p.isPopular).slice(0, 10));
+          } else {
+            setProducts([]);
+          }
+        })
+        .catch(() => {
+          if (isMounted && activeTab === 'all') {
+            setProducts((prev) =>
+              prev.length > 0 ? prev : PRODUCTS.filter((p) => p.isPopular).slice(0, 10)
+            );
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
     };
 
     fetchItems();
@@ -137,13 +154,17 @@ export default function PopularSchoolPicks() {
         </div>
 
         {/* Clean 2-Column Responsive Grid on Mobile - Zero Horizontal Scroll */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
-          {filteredProducts.slice(0, 8).map((product) => (
-            <div key={product.id} className="w-full">
-              <ProductCard product={product} />
-            </div>
-          ))}
-        </div>
+        {loading ? (
+          <ProductGridSkeleton count={8} />
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+            {filteredProducts.slice(0, 8).map((product) => (
+              <div key={product.id} className="w-full">
+                <ProductCard product={product} />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

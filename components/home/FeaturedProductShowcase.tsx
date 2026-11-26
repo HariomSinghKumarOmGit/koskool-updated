@@ -3,12 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import { PRODUCTS, Product } from '@/data/products';
 import ProductDetailView from '@/components/product/ProductDetailView';
+import { ProductDetailSkeleton } from '@/components/product/ProductSkeletons';
 import { getFeaturedSpotlightConfig, getProductById, FeaturedSpotlightConfig } from '@/services/api';
 
 export default function FeaturedProductShowcase() {
-  const [product, setProduct] = useState<Product>(() =>
-    PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') || PRODUCTS[0]
-  );
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
   const [config, setConfig] = useState<FeaturedSpotlightConfig>({
     productSlug: 'mens-daily-wear-sandals-wgp53410-tan',
     badge: 'Trending Product Spotlight',
@@ -26,11 +26,30 @@ export default function FeaturedProductShowcase() {
             const found = await getProductById(cfg.productSlug);
             if (isMounted && found) {
               setProduct(found);
+              return;
             }
           }
         }
+        if (isMounted) {
+          setProduct(
+            (prev) =>
+              prev ||
+              PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') ||
+              PRODUCTS[0]
+          );
+        }
       } catch (e) {
         console.error('Failed to load spotlight product:', e);
+        if (isMounted) {
+          setProduct(
+            (prev) =>
+              prev ||
+              PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') ||
+              PRODUCTS[0]
+          );
+        }
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
 
@@ -62,7 +81,11 @@ export default function FeaturedProductShowcase() {
         </h2>
       </div>
 
-      <ProductDetailView product={product} isHomePage={true} />
+      {loading && !product ? (
+        <ProductDetailSkeleton isHomePage={true} />
+      ) : product ? (
+        <ProductDetailView key={product.id} product={product} isHomePage={true} />
+      ) : null}
     </section>
   );
 }

@@ -32,17 +32,73 @@ import {
 } from '@/services/api';
 
 const STATUS_OPTIONS: OrderStatus[] = [
-  'Order Placed',
-  'Order Confirmed',
+  'Pending',
   'Confirmed',
   'Processing',
-  'Packed',
   'Shipped',
-  'In Transit',
-  'Out for Delivery',
   'Delivered',
   'Cancelled',
 ];
+
+const QUICK_STAGE_STEPS: OrderStatus[] = [
+  'Pending',
+  'Confirmed',
+  'Processing',
+  'Shipped',
+  'Delivered',
+];
+
+const DEFAULT_STATUS_NOTES: Record<string, string> = {
+  Pending: 'Order received and queued for uniform quality inspection at Bawana facility.',
+  Confirmed: 'Order confirmed at Bawana factory. Scheduled for uniform picking and quality check.',
+  Processing: 'Quality inspection & packing in progress at Bawana industrial unit.',
+  Shipped: 'Consignment dispatched from Bawana facility and handed over to courier partner.',
+  Delivered: 'Order delivered to customer doorstep.',
+  Cancelled: 'Order cancelled by administrator.',
+};
+
+const NOTE_TEMPLATES: Record<string, string[]> = {
+  Confirmed: [
+    'Order confirmed at Bawana factory.',
+    'Payment & school uniform sizing verified. Queued for packing.',
+  ],
+  Processing: [
+    'Quality inspection & packing in progress at Bawana unit.',
+    'Uniforms stitched, ironed, and packed for dispatch.',
+  ],
+  Shipped: [
+    'Handed over to courier priority bag from Bawana facility.',
+    'Dispatched via express courier. In transit to destination.',
+  ],
+  Delivered: [
+    'Delivered to customer doorstep.',
+    'Package received and signed by recipient.',
+  ],
+  Cancelled: [
+    'Cancelled as requested by customer.',
+    'Cancelled due to stock/address verification issue.',
+  ],
+};
+
+function getNextStatus(status: OrderStatus): OrderStatus | null {
+  switch (status) {
+    case 'Pending':
+    case 'Order Placed':
+      return 'Confirmed';
+    case 'Confirmed':
+    case 'Order Confirmed':
+      return 'Processing';
+    case 'Processing':
+    case 'Packed':
+      return 'Shipped';
+    case 'Shipped':
+    case 'In Transit':
+    case 'Out for Delivery':
+      return 'Delivered';
+    default:
+      return null;
+  }
+}
 
 const COURIER_SUGGESTIONS = [
   'Delhivery Express',
@@ -61,6 +117,9 @@ export default function AdminOrdersPage() {
 
   // Selected Order Modal
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [modalTab, setModalTab] = useState<'tracking' | 'details'>('tracking');
+  const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; isWarning?: boolean } | null>(null);
 
   // New Tracking Update Form State
   const [updateStatus, setUpdateStatus] = useState<OrderStatus>('Processing');
@@ -70,6 +129,7 @@ export default function AdminOrdersPage() {
   const [updateDateTime, setUpdateDateTime] = useState('');
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [updateSuccessMsg, setUpdateSuccessMsg] = useState('');
+  const [updateWarningMsg, setUpdateWarningMsg] = useState('');
 
   const fetchOrdersList = async () => {
     setLoading(true);
@@ -95,19 +155,77 @@ export default function AdminOrdersPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
-  // Set current datetime when opening order modal
-  const openOrderModal = (ord: Order) => {
-    setSelectedOrder(ord);
-    setUpdateStatus(ord.status);
-    setCourierName(ord.courier_name || '');
-    setTrackingId(ord.tracking_id || '');
-    setTrackingNotes('');
-    setUpdateSuccessMsg('');
-
-    // Default to current local ISO string suitable for datetime-local
+  const getLocalDateTimeValue = () => {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    setUpdateDateTime(now.toISOString().slice(0, 16));
+    return now.toISOString().slice(0, 16);
+  };
+
+  // Set current datetime when opening order modal
+  const openOrderModal = (ord: Order, defaultTab: 'tracking' | 'details' = 'tracking') => {
+    const next = getNextStatus(ord.status) || ord.status;
+    setSelectedOrder(ord);
+    setModalTab(defaultTab);
+    setUpdateStatus(next);
+    setCourierName(ord.courier_name || '');
+    setTrackingId(ord.tracking_id || '');
+    setTrackingNotes(DEFAULT_STATUS_NOTES[next] || '');
+    setUpdateSuccessMsg('');
+    setUpdateWarningMsg('');
+    setUpdateDateTime(getLocalDateTimeValue());
+  };
+
+  // Quick 1-click status update (from table row or modal quick bar)
+  const handleQuickStatusUpdate = async (ord: Order, targetStatus: OrderStatus) => {
+    setQuickUpdatingId(ord.id);
+    setToastMsg(null);
+    setUpdateSuccessMsg('');
+    setUpdateWarningMsg('');
+
+    try {
+      const nowIso = new Date().toISOString();
+      const note = DEFAULT_STATUS_NOTES[targetStatus] || `Order status marked as ${targetStatus}`;
+      const res = await addOrderTrackingUpdate(ord.id, {
+        status: targetStatus,
+        courier_name: ord.courier_name || undefined,
+        tracking_id: ord.tracking_id || undefined,
+        notes: note,
+        update_time: nowIso,
+      });
+
+      if (res.success && res.trackingRecord) {
+        const updatedHistory = [...(ord.tracking_history || []), res.trackingRecord];
+        const updatedOrder: Order = {
+          ...ord,
+          status: targetStatus,
+          tracking_notes: note,
+          updated_at: nowIso,
+          tracking_history: updatedHistory,
+        };
+
+        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updatedOrder : o)));
+        if (selectedOrder?.id === ord.id) {
+          setSelectedOrder(updatedOrder);
+          const nextAfter = getNextStatus(targetStatus) || targetStatus;
+          setUpdateStatus(nextAfter);
+          setTrackingNotes(DEFAULT_STATUS_NOTES[nextAfter] || '');
+          setUpdateSuccessMsg(`Order ${ord.order_number} updated to ${targetStatus}!`);
+          if (res.syncedToDb === false && res.error) {
+            setUpdateWarningMsg(`Saved locally, but Supabase returned: ${res.error}`);
+          }
+        }
+
+        setToastMsg({
+          text: `${ord.order_number} → ${targetStatus}${res.syncedToDb === false ? ' (local only)' : ''}`,
+          isWarning: res.syncedToDb === false,
+        });
+        setTimeout(() => setToastMsg(null), 4000);
+      }
+    } catch (err) {
+      console.error('Quick status update failed:', err);
+    } finally {
+      setQuickUpdatingId(null);
+    }
   };
 
   // Submit a new manual shipment tracking record
@@ -117,6 +235,7 @@ export default function AdminOrdersPage() {
 
     setSavingUpdate(true);
     setUpdateSuccessMsg('');
+    setUpdateWarningMsg('');
 
     try {
       const updateTimeIso = updateDateTime ? new Date(updateDateTime).toISOString() : new Date().toISOString();
@@ -125,7 +244,7 @@ export default function AdminOrdersPage() {
         status: updateStatus,
         courier_name: courierName.trim() || undefined,
         tracking_id: trackingId.trim() || undefined,
-        notes: trackingNotes.trim() || `Order status marked as ${updateStatus}`,
+        notes: trackingNotes.trim() || DEFAULT_STATUS_NOTES[updateStatus] || `Order status marked as ${updateStatus}`,
         update_time: updateTimeIso,
       });
 
@@ -142,8 +261,14 @@ export default function AdminOrdersPage() {
         };
 
         setSelectedOrder(updatedOrder);
+        setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? updatedOrder : o)));
         setUpdateSuccessMsg(`Tracking update saved! Order is now ${updateStatus}.`);
-        setTrackingNotes('');
+        if (res.syncedToDb === false && res.error) {
+          setUpdateWarningMsg(`Saved locally, but Supabase sync reported: ${res.error}`);
+        }
+        const nextAfter = getNextStatus(updateStatus) || updateStatus;
+        setUpdateStatus(nextAfter);
+        setTrackingNotes(DEFAULT_STATUS_NOTES[nextAfter] || '');
 
         // Refresh list
         fetchOrdersList();
@@ -194,6 +319,20 @@ export default function AdminOrdersPage() {
           </span>
         </div>
       </div>
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2 animate-fadeIn ${
+            toastMsg.isWarning
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-emerald-600 border-emerald-500 text-white'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toastMsg.text}</span>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-3xl border border-gray-200 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
@@ -301,16 +440,51 @@ export default function AdminOrdersPage() {
                       >
                         {ord.status}
                       </span>
+                      {(ord.courier_name || ord.tracking_id) && (
+                        <span className="block text-[10px] text-gray-500 font-mono mt-1">
+                          {ord.courier_name || 'Courier'}
+                          {ord.tracking_id ? ` • ${ord.tracking_id}` : ''}
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => openOrderModal(ord)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold transition shadow-sm"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Update Tracking</span>
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                        {(() => {
+                          const nextSt = getNextStatus(ord.status);
+                          if (!nextSt) return null;
+                          const isBusy = quickUpdatingId === ord.id;
+                          return (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleQuickStatusUpdate(ord, nextSt)}
+                              title={`Quick advance to ${nextSt}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition shadow-sm disabled:opacity-50"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>{isBusy ? 'Saving...' : nextSt}</span>
+                            </button>
+                          );
+                        })()}
+                        <button
+                          type="button"
+                          onClick={() => openOrderModal(ord, 'tracking')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-[11px] font-bold transition shadow-sm"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          <span>Update</span>
+                        </button>
+                        <a
+                          href={`/track-order?orderId=${encodeURIComponent(ord.order_number)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Preview Customer Tracking Page"
+                          className="inline-flex items-center justify-center p-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -325,12 +499,12 @@ export default function AdminOrdersPage() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-8 border border-gray-200 shadow-2xl space-y-6 my-8 max-h-[92vh] overflow-y-auto">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3 gap-3">
               <div>
                 <span className="text-[10px] font-black text-brand-600 uppercase tracking-widest">
                   ORDER SPECIFICATION &amp; SHIPMENT CONTROLS
                 </span>
-                <h2 className="text-xl font-black text-navy-950 flex items-center gap-2">
+                <h2 className="text-xl font-black text-navy-950 flex items-center gap-2 flex-wrap">
                   <span>Order: {selectedOrder.order_number}</span>
                   <span
                     className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${getStatusBadge(
@@ -341,14 +515,55 @@ export default function AdminOrdersPage() {
                   </span>
                 </h2>
               </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={`/track-order?orderId=${encodeURIComponent(selectedOrder.order_number)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-navy-950 text-[11px] font-bold transition"
+                >
+                  <span>Customer View</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <button
+                  onClick={() => setSelectedOrder(null)}
+                  className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Tabs */}
+            <div className="flex items-center gap-2 border-b border-gray-200 pb-3">
               <button
-                onClick={() => setSelectedOrder(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700"
+                type="button"
+                onClick={() => setModalTab('tracking')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                  modalTab === 'tracking'
+                    ? 'bg-brand-600 text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
               >
-                <X className="w-5 h-5" />
+                <Truck className="w-3.5 h-3.5" />
+                <span>Tracking &amp; Dispatch ({selectedOrder.tracking_history?.length || 0})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('details')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                  modalTab === 'details'
+                    ? 'bg-navy-950 text-white shadow-sm'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                <PackageCheck className="w-3.5 h-3.5" />
+                <span>Customer, Address &amp; Items ({selectedOrder.items.length})</span>
               </button>
             </div>
 
+            {modalTab === 'details' && (
+              <div className="space-y-5">
             {/* Customer & Address Information */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 space-y-1.5">
@@ -483,49 +698,55 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
             </div>
+              </div>
+            )}
 
-            {/* Shipment Tracking History (Timestamped) */}
-            <div className="space-y-3 pt-2 border-t border-gray-100">
-              <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider flex items-center justify-between">
-                <span>Shipment Tracking History ({selectedOrder.tracking_history?.length || 0} updates)</span>
-                {selectedOrder.tracking_id && (
-                  <span className="text-[11px] text-brand-600 font-mono font-bold lowercase">
-                    awb: {selectedOrder.tracking_id}
-                  </span>
-                )}
-              </h3>
-
-              {(!selectedOrder.tracking_history || selectedOrder.tracking_history.length === 0) ? (
-                <p className="text-xs text-gray-500 italic p-3 bg-gray-50 rounded-xl">
-                  No tracking history records logged yet. Add the first update below.
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {selectedOrder.tracking_history.map((trk, i) => (
-                    <div key={i} className="p-3 bg-gray-50 rounded-2xl border border-gray-100 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-navy-950 flex items-center gap-1.5">
-                          <Check className="w-3.5 h-3.5 text-brand-600" />
-                          <span>{trk.status}</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-gray-400">
-                          {new Date(trk.update_time).toLocaleString([], {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          })}
-                        </span>
-                      </div>
-                      {trk.courier_name && (
-                        <p className="text-[11px] text-gray-600">
-                          Courier: <strong>{trk.courier_name}</strong>
-                          {trk.tracking_id ? ` (AWB: ${trk.tracking_id})` : ''}
-                        </p>
-                      )}
-                      {trk.notes && <p className="text-[11px] text-gray-700 bg-white p-2 rounded-lg border border-gray-100">{trk.notes}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
+            {modalTab === 'tracking' && (
+              <div className="space-y-5">
+            {/* 1-Click Quick Stage Bar */}
+            <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">
+                  1-Click Quick Status Update
+                </span>
+                <span className="text-[10px] text-gray-400">
+                  Click any stage to immediately update &amp; notify customer view
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {QUICK_STAGE_STEPS.map((st) => {
+                  const isCurrent = selectedOrder.status === st;
+                  const isBusy = quickUpdatingId === selectedOrder.id;
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={isBusy || isCurrent}
+                      onClick={() => handleQuickStatusUpdate(selectedOrder, st)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
+                        isCurrent
+                          ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
+                          : 'bg-white text-navy-950 border-gray-200 hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50'
+                      }`}
+                    >
+                      {isCurrent && <Check className="w-3.5 h-3.5" />}
+                      <span>{st}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  disabled={quickUpdatingId === selectedOrder.id || selectedOrder.status === 'Cancelled'}
+                  onClick={() => handleQuickStatusUpdate(selectedOrder, 'Cancelled')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    selectedOrder.status === 'Cancelled'
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-white text-red-600 border-red-200 hover:bg-red-50 disabled:opacity-50'
+                  }`}
+                >
+                  Cancel Order
+                </button>
+              </div>
             </div>
 
             {/* Edit / Update Tracking Form (Specific to this order) */}
@@ -533,10 +754,10 @@ export default function AdminOrdersPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider">
-                    Add Manual Shipment Update (Bawana Dispatch)
+                    Detailed Shipment Update (Courier, AWB &amp; Custom Notes)
                   </h3>
                   <p className="text-[11px] text-gray-600">
-                    Creates an immutable timestamped tracking update for this specific order.
+                    Adds a timestamped tracking update visible on the customer&apos;s Track Order &amp; Account pages.
                   </p>
                 </div>
                 <Truck className="w-5 h-5 text-brand-600" />
@@ -549,6 +770,13 @@ export default function AdminOrdersPage() {
                 </div>
               )}
 
+              {updateWarningMsg && (
+                <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs font-medium flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{updateWarningMsg}</span>
+                </div>
+              )}
+
               <form onSubmit={handleAddTrackingUpdate} className="space-y-3.5 text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -557,7 +785,13 @@ export default function AdminOrdersPage() {
                     </label>
                     <select
                       value={updateStatus}
-                      onChange={(e) => setUpdateStatus(e.target.value as OrderStatus)}
+                      onChange={(e) => {
+                        const st = e.target.value as OrderStatus;
+                        setUpdateStatus(st);
+                        if (!trackingNotes.trim() || Object.values(DEFAULT_STATUS_NOTES).includes(trackingNotes.trim())) {
+                          setTrackingNotes(DEFAULT_STATUS_NOTES[st] || '');
+                        }
+                      }}
                       className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
                     >
                       {STATUS_OPTIONS.map((st) => (
@@ -569,9 +803,18 @@ export default function AdminOrdersPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Update Date &amp; Time *
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold text-gray-700">
+                        Update Date &amp; Time *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setUpdateDateTime(getLocalDateTimeValue())}
+                        className="text-[10px] font-bold text-brand-600 hover:underline"
+                      >
+                        Set to Now
+                      </button>
+                    </div>
                     <input
                       type="datetime-local"
                       required
@@ -594,14 +837,17 @@ export default function AdminOrdersPage() {
                       placeholder="e.g. Delhivery Express"
                       className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
                     />
-                    {/* Quick suggestions */}
-                    <div className="flex gap-1 flex-wrap pt-1">
-                      {COURIER_SUGGESTIONS.slice(0, 3).map((c) => (
+                    <div className="flex gap-1 flex-wrap pt-1.5">
+                      {COURIER_SUGGESTIONS.map((c) => (
                         <button
                           key={c}
                           type="button"
                           onClick={() => setCourierName(c)}
-                          className="text-[10px] font-bold text-gray-600 bg-white px-2 py-0.5 rounded border border-gray-200 hover:border-gray-300"
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded border transition ${
+                            courierName === c
+                              ? 'bg-navy-950 text-white border-navy-950'
+                              : 'text-gray-600 bg-white border-gray-200 hover:border-gray-300'
+                          }`}
                         >
                           {c}
                         </button>
@@ -634,6 +880,20 @@ export default function AdminOrdersPage() {
                     placeholder="e.g. Quality inspection completed at Bawana industrial unit. Consignment handed over to courier priority bag."
                     className="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
                   />
+                  {NOTE_TEMPLATES[updateStatus] && (
+                    <div className="flex gap-1.5 flex-wrap pt-1.5">
+                      {NOTE_TEMPLATES[updateStatus].map((tpl) => (
+                        <button
+                          key={tpl}
+                          type="button"
+                          onClick={() => setTrackingNotes(tpl)}
+                          className="text-[10px] font-medium text-gray-600 bg-white px-2 py-0.5 rounded-lg border border-gray-200 hover:border-brand-400 hover:text-brand-700 transition"
+                        >
+                          + {tpl}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-end gap-3 pt-2">
@@ -643,11 +903,57 @@ export default function AdminOrdersPage() {
                     className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs transition shadow-md disabled:opacity-50"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>{savingUpdate ? 'Saving Update...' : 'Add Tracking Update Record'}</span>
+                    <span>{savingUpdate ? 'Saving Update...' : 'Save Tracking Update'}</span>
                   </button>
                 </div>
               </form>
             </div>
+
+            {/* Shipment Tracking History (Timestamped) */}
+            <div className="space-y-3 pt-2 border-t border-gray-100">
+              <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider flex items-center justify-between">
+                <span>Shipment Tracking History ({selectedOrder.tracking_history?.length || 0} updates)</span>
+                {selectedOrder.tracking_id && (
+                  <span className="text-[11px] text-brand-600 font-mono font-bold lowercase">
+                    awb: {selectedOrder.tracking_id}
+                  </span>
+                )}
+              </h3>
+
+              {(!selectedOrder.tracking_history || selectedOrder.tracking_history.length === 0) ? (
+                <p className="text-xs text-gray-500 italic p-3 bg-gray-50 rounded-xl">
+                  No tracking history records logged yet. Use the quick buttons or form above to add an update.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {[...selectedOrder.tracking_history].reverse().map((trk, i) => (
+                    <div key={trk.id || i} className="p-3 bg-gray-50 rounded-2xl border border-gray-100 text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-navy-950 flex items-center gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-brand-600" />
+                          <span>{trk.status}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-gray-400">
+                          {new Date(trk.update_time).toLocaleString([], {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          })}
+                        </span>
+                      </div>
+                      {trk.courier_name && (
+                        <p className="text-[11px] text-gray-600">
+                          Courier: <strong>{trk.courier_name}</strong>
+                          {trk.tracking_id ? ` (AWB: ${trk.tracking_id})` : ''}
+                        </p>
+                      )}
+                      {trk.notes && <p className="text-[11px] text-gray-700 bg-white p-2 rounded-lg border border-gray-100">{trk.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
