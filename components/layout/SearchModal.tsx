@@ -68,8 +68,8 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
     'White PT Shoes',
     'Mary Jane Girls',
     'Kindergarten Velcro',
-    'Water Bottles',
-    'Multi-Compartment Bag',
+    'Senior Wing Oxford',
+    'Black School Shoes',
     'Fabric Drill Shoes',
   ];
 
@@ -88,7 +88,7 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search school shoes, PT shoes, bags..."
+            placeholder="Search school shoes, PT shoes, canvas shoes..."
             className="flex-1 bg-transparent text-sm sm:text-base text-gray-900 placeholder-gray-400 focus:outline-none"
           />
           {query && (
@@ -165,7 +165,7 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
             <div className="text-center py-10 space-y-2">
               <p className="text-sm font-semibold text-gray-700">No matching school products found for &quot;{query}&quot;</p>
               <p className="text-xs text-gray-400">
-                Try searching for &quot;Black Shoes&quot;, &quot;Sports Shoes&quot;, or &quot;Backpack&quot;.
+                Try searching for &quot;Black Shoes&quot;, &quot;Sports Shoes&quot;, or &quot;Velcro&quot;.
               </p>
             </div>
           )}

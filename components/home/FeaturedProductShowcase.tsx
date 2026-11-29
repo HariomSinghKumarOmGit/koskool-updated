@@ -10,7 +10,7 @@ export default function FeaturedProductShowcase() {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [config, setConfig] = useState<FeaturedSpotlightConfig>({
-    productSlug: 'mens-daily-wear-sandals-wgp53410-tan',
+    productSlug: 'school-shoes-black-dlx',
     badge: 'Trending Product Spotlight',
     subtitle: 'Scroll images on left • Sticky order details on right',
   });
@@ -34,7 +34,7 @@ export default function FeaturedProductShowcase() {
           setProduct(
             (prev) =>
               prev ||
-              PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') ||
+              PRODUCTS.find((p) => p.slug === 'school-shoes-black-dlx') ||
               PRODUCTS[0]
           );
         }
@@ -44,7 +44,7 @@ export default function FeaturedProductShowcase() {
           setProduct(
             (prev) =>
               prev ||
-              PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') ||
+              PRODUCTS.find((p) => p.slug === 'school-shoes-black-dlx') ||
               PRODUCTS[0]
           );
         }

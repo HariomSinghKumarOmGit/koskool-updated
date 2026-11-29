@@ -5,9 +5,9 @@ import { Heart, Award, Compass, ShieldCheck, MapPin, ExternalLink, Navigation, B
 import QuotationInquiryForm from '@/components/home/QuotationInquiryForm';
 
 export const metadata = {
-  title: 'About KOSKOOL | Dedicated School Footwear & Accessories',
+  title: 'About KOSKOOL | Dedicated School Footwear for Kids',
   description:
-    'Learn about KOSKOOL — India’s dedicated brand for comfortable, durable, uniform-compliant school shoes and student accessories. Factory based in Bawana Industrial Area, Delhi.',
+    'Learn about KOSKOOL — India’s dedicated brand for comfortable, durable, uniform-compliant school shoes for school-going kids. Factory based in Bawana Industrial Area, Delhi.',
 };
 
 export default function AboutPage() {
@@ -20,7 +20,7 @@ export default function AboutPage() {
             Every Step Begins with KOSKOOL.
           </h1>
           <p className="text-base sm:text-xl text-gray-300 font-normal max-w-2xl mx-auto leading-relaxed">
-            A dedicated brand committed to empowering school students with footwear and accessories that combine all-day comfort, extreme durability, and strict school uniform compliance.
+            A dedicated brand committed to empowering school-going kids with footwear that combines all-day comfort, extreme durability, and strict school uniform compliance.
           </p>
         </div>
 
@@ -65,7 +65,7 @@ export default function AboutPage() {
 
           <div className="relative h-96 lg:h-[460px] rounded-2xl overflow-hidden shadow-2xl bg-slate-900 border border-gray-100">
             <Image
-              src="/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg"
+              src="/images/banners/hb1-desktop.jpg"
               alt="KOSKOOL School Experience"
               fill
               className="object-cover"

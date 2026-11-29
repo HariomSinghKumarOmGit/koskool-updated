@@ -62,7 +62,7 @@ export default function AdminCategoriesPage() {
     name: '',
     slug: '',
     description: '',
-    image_url: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image_url: '/images/products/school-shoes-black-dlx.jpg',
     starting_price: '₹499',
     badge: 'Uniform Approved',
     show_on_homepage: true,
@@ -193,7 +193,7 @@ export default function AdminCategoriesPage() {
       name: '',
       slug: '',
       description: '',
-      image_url: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+      image_url: '/images/products/school-shoes-black-dlx.jpg',
       starting_price: '₹499',
       badge: 'Uniform Approved',
       show_on_homepage: true,
@@ -373,7 +373,7 @@ export default function AdminCategoriesPage() {
                 >
                   <div className="aspect-square relative rounded-xl bg-gray-50 overflow-hidden border border-gray-100">
                     <Image
-                      src={p.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                      src={p.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                       alt={p.name}
                       fill
                       loading="lazy"
@@ -490,7 +490,7 @@ export default function AdminCategoriesPage() {
                   <div className="flex items-center gap-4">
                     <div className="w-16 h-16 rounded-2xl bg-gray-50 relative overflow-hidden border border-gray-100 shrink-0">
                       <Image
-                        src={cat.image_url || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                        src={cat.image_url || '/images/products/school-shoes-black-dlx.jpg'}
                         alt={cat.name}
                         fill
                         className="object-contain p-2"
@@ -813,7 +813,7 @@ export default function AdminCategoriesPage() {
                       />
                       <div className="w-10 h-10 rounded-lg bg-gray-50 relative overflow-hidden border border-gray-200 shrink-0">
                         <Image
-                          src={p.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                          src={p.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                           alt={p.name}
                           fill
                           className="object-contain p-1"

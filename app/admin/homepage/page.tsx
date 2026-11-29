@@ -60,7 +60,7 @@ export default function AdminHomepageLayoutPage() {
   const [footwearCats, setFootwearCats] = useState<FootwearCategoryCard[]>([]);
   const [schoolLevels, setSchoolLevels] = useState<SchoolLevelItem[]>([]);
   const [spotlightCfg, setSpotlightCfg] = useState<FeaturedSpotlightConfig>({
-    productSlug: 'mens-daily-wear-sandals-wgp53410-tan',
+    productSlug: 'mens-daily-wear-sandals-school-shoes-black-dlx',
     badge: 'Trending Product Spotlight',
     subtitle: 'Scroll images on left • Sticky order details on right',
   });
@@ -78,7 +78,7 @@ export default function AdminHomepageLayoutPage() {
     startingPrice: '₹499',
     tag: 'Uniform Approved',
     href: '/collections/school-shoes',
-    image: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image: '/images/products/school-shoes-black-dlx.jpg',
     features: ['Cushioned Insole', 'Anti-Slip Sole'],
     is_active: true,
   });
@@ -227,7 +227,7 @@ export default function AdminHomepageLayoutPage() {
       startingPrice: newFootwearData.startingPrice?.trim() || '₹499',
       tag: newFootwearData.tag?.trim() || 'Popular',
       href: newFootwearData.href?.trim() || '/collections/school-shoes',
-      image: newFootwearData.image?.trim() || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+      image: newFootwearData.image?.trim() || '/images/products/school-shoes-black-dlx.jpg',
       features: newFootwearData.features || ['Cushioned Insole', 'Anti-Slip Sole'],
       is_active: newFootwearData.is_active,
       show_on_homepage: newFootwearData.is_active,
@@ -240,7 +240,7 @@ export default function AdminHomepageLayoutPage() {
       startingPrice: '₹499',
       tag: 'Uniform Approved',
       href: '/collections/school-shoes',
-      image: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+      image: '/images/products/school-shoes-black-dlx.jpg',
       features: ['Cushioned Insole', 'Anti-Slip Sole'],
       is_active: true,
     });

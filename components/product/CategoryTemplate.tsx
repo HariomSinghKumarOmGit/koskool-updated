@@ -33,7 +33,7 @@ export default function CategoryTemplate({
   title,
   subtitle,
   category = 'Collection',
-  badge = 'Official Walkaroo & KOSKOOL',
+  badge = 'Official KOSKOOL',
   products: baseProducts,
   allCatalogProducts,
   initialGender,
@@ -1130,13 +1130,13 @@ export default function CategoryTemplate({
                       className="block relative aspect-square bg-[#fbfbfb] rounded-2xl overflow-hidden border border-gray-100 p-4 transition-transform group-hover:scale-[1.02]"
                     >
                       <Image
-                        src={product.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                        src={product.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                         alt={product.name}
                         fill
                         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                         className="object-contain p-3 transition-transform duration-300 group-hover:scale-105"
                       />
-                      {product.discountPercent && (
+                      {(product.discountPercent ?? 0) > 0 && (
                         <span className="absolute top-3 left-3 bg-[#e86b62] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md shadow">
                           {product.discountPercent}% OFF
                         </span>

@@ -28,6 +28,7 @@ import {
   CustomerAddress,
 } from '@/services/api';
 import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicker';
+import { getProductPriceForSize } from '@/data/products';
 import AddressCard from '@/components/address/AddressCard';
 
 export default function CheckoutPage() {
@@ -486,7 +487,7 @@ export default function CheckoutPage() {
         items: items.map((i) => ({
           id: i.product.id,
           name: i.product.name,
-          price: i.product.price,
+          price: getProductPriceForSize(i.product, i.selectedSize),
           selectedSize: i.selectedSize,
           selectedColour: i.selectedColour,
           quantity: i.quantity,
@@ -1006,7 +1007,7 @@ export default function CheckoutPage() {
                       </p>
                     </div>
                     <span className="text-xs font-black text-navy-950">
-                      ₹{item.product.price * item.quantity}
+                      ₹{getProductPriceForSize(item.product, item.selectedSize) * item.quantity}
                     </span>
                   </div>
                 ))}

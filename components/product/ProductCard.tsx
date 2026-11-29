@@ -27,7 +27,7 @@ export default function ProductCard({ product }: ProductCardProps) {
 
   const primaryImage =
     product.images[0] ||
-    '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg';
+    '/images/products/school-shoes-black-dlx.jpg';
   const secondaryImage = product.images[1] || primaryImage;
 
   return (
@@ -39,7 +39,7 @@ export default function ProductCard({ product }: ProductCardProps) {
       >
         {/* Badges */}
         <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1">
-          {product.discountPercent && (
+          {(product.discountPercent ?? 0) > 0 && (
             <span className="bg-brand-600 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-full shadow">
               {product.discountPercent}% OFF
             </span>
@@ -136,9 +136,9 @@ export default function ProductCard({ product }: ProductCardProps) {
           </Link>
         </div>
 
-        <div className="space-y-2 pt-1 border-t border-gray-100">
-          {/* Ratings */}
-          <div className="flex items-center justify-between">
+        <div className="space-y-2 pt-2 border-t border-gray-100">
+          {/* Ratings & Price */}
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <div className="flex items-center text-amber-500">
                 <Star className="w-3 sm:w-3.5 h-3 sm:h-3.5 fill-current" />
@@ -147,19 +147,14 @@ export default function ProductCard({ product }: ProductCardProps) {
               <span className="text-[10px] text-gray-400">({product.reviewCount})</span>
             </div>
 
-            <span className="text-[10px] sm:text-[11px] font-medium text-gray-500">
-              {product.sizes.length} {product.sizes.length === 1 ? 'Size' : 'Sizes'}
-            </span>
-          </div>
-
-          {/* Price */}
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-sm sm:text-base font-black text-navy-950">₹{product.price}</span>
-            {product.originalPrice > product.price && (
-              <span className="text-[11px] sm:text-xs text-gray-400 line-through">
-                ₹{product.originalPrice}
-              </span>
-            )}
+            <div className="flex items-baseline gap-1.5">
+              {product.originalPrice > product.price && (
+                <span className="text-[11px] sm:text-xs text-gray-400 line-through">
+                  ₹{product.originalPrice}
+                </span>
+              )}
+              <span className="text-sm sm:text-base font-black text-navy-950">₹{product.price}</span>
+            </div>
           </div>
 
           {/* Mobile Always-Visible Add to Cart Button */}

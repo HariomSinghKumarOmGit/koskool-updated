@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS public.products (
     accessory_category VARCHAR(50),
     bag_category VARCHAR(50),
     sizes TEXT[] DEFAULT '{}',
+    size_prices JSONB DEFAULT '{}'::jsonb,
     colours TEXT[] DEFAULT '{}',
     primary_colour VARCHAR(50),
     capacity VARCHAR(100),

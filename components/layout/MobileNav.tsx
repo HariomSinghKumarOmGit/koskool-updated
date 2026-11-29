@@ -18,8 +18,6 @@ import {
   Search,
   Sparkles,
   GraduationCap,
-  Backpack,
-  Package,
   Info,
   ArrowRight,
   MessageCircle,
@@ -42,8 +40,6 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
 
   // Accordion state: which main category is open (BOYS, GIRLS, etc.)
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
-  // Nested subcategory accordion (for Accessories sub-groups)
-  const [nestedExpanded, setNestedExpanded] = useState<string | null>(null);
 
   // Handle drawer mount/unmount and smooth slide transition
   useEffect(() => {
@@ -91,28 +87,35 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
 
   const toggleMain = (idx: number) => {
     setExpandedIndex((prev) => (prev === idx ? null : idx));
-    setNestedExpanded(null);
   };
 
-  const toggleSub = (key: string) => {
-    setNestedExpanded((prev) => (prev === key ? null : key));
-  };
-
-  // Helper to get category icon
-  const getCategoryIcon = (title: string) => {
+  // Helper to get category icon & subtitle
+  const getCategoryMeta = (title: string) => {
     switch (title.toUpperCase()) {
       case 'BOYS':
-        return <GraduationCap className="w-5 h-5 text-brand-600" />;
+        return {
+          icon: <GraduationCap className="w-[18px] h-[18px]" />,
+          iconBg: 'bg-brand-50 text-brand-600 ring-1 ring-brand-200/60',
+          subtitle: 'School, Sports & Fabric Shoes',
+        };
       case 'GIRLS':
-        return <Sparkles className="w-5 h-5 text-rose-500" />;
-      case 'ACCESSORIES':
-        return <Package className="w-5 h-5 text-amber-500" />;
-      case 'BAGS':
-        return <Backpack className="w-5 h-5 text-blue-600" />;
+        return {
+          icon: <Sparkles className="w-[18px] h-[18px]" />,
+          iconBg: 'bg-rose-50 text-rose-500 ring-1 ring-rose-200/60',
+          subtitle: 'Mary Jane, PT & Canvas Shoes',
+        };
       case 'ABOUT':
-        return <Info className="w-5 h-5 text-teal-600" />;
+        return {
+          icon: <Info className="w-[18px] h-[18px]" />,
+          iconBg: 'bg-teal-50 text-teal-600 ring-1 ring-teal-200/60',
+          subtitle: 'Bawana Factory & Heritage',
+        };
       default:
-        return null;
+        return {
+          icon: null,
+          iconBg: 'bg-gray-100 text-gray-600',
+          subtitle: '',
+        };
     }
   };
 
@@ -142,13 +145,13 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
         }`}
       >
         {/* Top Header */}
-        <div className="flex items-center justify-between px-4 py-3.5 bg-gradient-to-r from-navy-950 via-navy-900 to-navy-950 text-white border-b border-navy-800 shrink-0">
+        <div className="flex items-center justify-between px-4 py-3.5 bg-gradient-to-br from-navy-950 via-navy-900 to-navy-950 text-white border-b border-white/10 shrink-0">
           <Link
             href="/"
             onClick={onClose}
-            className="flex items-center gap-2.5 active:opacity-80 transition"
+            className="flex items-center gap-3 active:opacity-80 transition"
           >
-            <div className="relative w-9 h-9 rounded-full bg-white/10 p-0.5 border border-white/20 shadow-sm overflow-hidden shrink-0">
+            <div className="relative w-9 h-9 rounded-full bg-white/10 p-0.5 ring-1 ring-white/25 shadow-sm overflow-hidden shrink-0">
               <Image
                 src="/logo-circle.png"
                 alt="KOSKOOL"
@@ -158,19 +161,23 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
               />
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-base tracking-wider text-white">KOSKOOL</span>
-                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-brand-600 text-white tracking-widest">
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold text-base tracking-wider text-white leading-none">
+                  KOSKOOL
+                </span>
+                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-brand-600 text-white tracking-wider leading-none">
                   APP
                 </span>
               </div>
-              <p className="text-[10px] text-gray-300 tracking-wide">Aaao School Chale Hum</p>
+              <p className="text-[11px] text-navy-200/80 tracking-wide mt-0.5">
+                Aaao School Chale Hum
+              </p>
             </div>
           </Link>
 
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:text-white bg-white/10 hover:bg-white/20 active:scale-95 transition"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-gray-300 hover:text-white bg-white/10 hover:bg-white/20 ring-1 ring-white/10 active:scale-95 transition"
             aria-label="Close menu"
           >
             <X className="w-4 h-4" />
@@ -178,33 +185,34 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
         </div>
 
         {/* Quick Search Bar */}
-        <div className="px-4 py-2.5 bg-gray-50 border-b border-gray-100 shrink-0">
+        <div className="px-4 py-3 bg-gray-50/80 border-b border-gray-100 shrink-0">
           <button
             type="button"
             onClick={handleOpenSearch}
-            className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl bg-white border border-gray-200/80 text-gray-400 hover:text-gray-600 hover:border-gray-300 shadow-2xs active:bg-gray-50 transition text-left"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white border border-gray-200/90 text-gray-400 hover:text-gray-600 hover:border-gray-300 shadow-sm active:bg-gray-50 transition text-left"
           >
-            <div className="flex items-center gap-2.5 text-xs">
-              <Search className="w-3.5 h-3.5 text-gray-400" />
-              <span>Search shoes, bags, PT kit...</span>
+            <div className="flex items-center gap-2.5 min-w-0 flex-1 text-xs">
+              <Search className="w-4 h-4 text-gray-400 shrink-0" />
+              <span className="truncate text-gray-400">
+                Search school shoes, PT kit...
+              </span>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 bg-brand-50 px-1.5 py-0.5 rounded">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 bg-brand-50 px-2 py-0.5 rounded-md shrink-0">
               Search
             </span>
           </button>
         </div>
 
         {/* Scrollable Navigation Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-gray-100">
+        <div className="flex-1 overflow-y-auto overscroll-contain flex flex-col">
           {/* Main Navigation Accordion List */}
-          <div className="py-2">
+          <div className="py-2 divide-y divide-gray-100/80">
             {MAIN_NAVIGATION.map((item, idx) => {
               const hasSub = !!item.columns && item.columns.length > 0;
               const isExpanded = expandedIndex === idx;
               const isActive = pathname.startsWith(item.href) && item.href !== '/';
-              const isBags = item.title.toUpperCase() === 'BAGS';
-              const isAccessories = item.title.toUpperCase() === 'ACCESSORIES';
               const isFootwear = item.title.toUpperCase() === 'BOYS' || item.title.toUpperCase() === 'GIRLS';
+              const meta = getCategoryMeta(item.title);
 
               return (
                 <div key={idx} className="transition-colors">
@@ -213,43 +221,45 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                     <button
                       type="button"
                       onClick={() => toggleMain(idx)}
-                      className={`w-full flex items-center justify-between px-4 py-3.5 text-left transition select-none active:bg-gray-100 ${
+                      className={`w-full flex items-center justify-between px-4 py-3 text-left transition select-none active:bg-gray-100 ${
                         isExpanded
-                          ? 'bg-red-50/40 text-brand-700'
+                          ? 'bg-brand-50/40 text-brand-700'
                           : isActive
-                          ? 'text-brand-600 bg-gray-50/70 font-bold'
+                          ? 'text-brand-600 bg-gray-50/70'
                           : 'text-navy-950 hover:bg-gray-50/80'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                             isExpanded
-                              ? 'bg-brand-100/70 text-brand-600'
-                              : 'bg-gray-100 text-gray-600'
+                              ? 'bg-brand-100 text-brand-600 ring-1 ring-brand-200'
+                              : meta.iconBg
                           }`}
                         >
-                          {getCategoryIcon(item.title)}
+                          {meta.icon}
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-sm sm:text-base tracking-wide uppercase">
-                            {item.title}
-                          </span>
-                          {isActive && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-brand-600" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-sm tracking-wide uppercase">
+                              {item.title}
+                            </span>
+                            {isActive && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-brand-600" />
+                            )}
+                          </div>
+                          {meta.subtitle && (
+                            <p className="text-[11px] text-gray-500 font-medium truncate">
+                              {meta.subtitle}
+                            </p>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         {item.title === 'BOYS' && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-brand-50 text-brand-600 border border-brand-200/50">
+                          <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-brand-50 text-brand-600 border border-brand-200/60">
                             Popular
-                          </span>
-                        )}
-                        {item.title === 'BAGS' && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200/50">
-                            Session 2026
                           </span>
                         )}
                         <ChevronDown
@@ -264,19 +274,26 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                     <Link
                       href={item.href}
                       onClick={onClose}
-                      className={`w-full flex items-center justify-between px-4 py-3.5 transition select-none active:bg-gray-100 ${
-                        isActive ? 'text-brand-600 bg-brand-50/50 font-bold' : 'text-navy-950 hover:bg-gray-50'
+                      className={`w-full flex items-center justify-between px-4 py-3 transition select-none active:bg-gray-100 ${
+                        isActive ? 'text-brand-600 bg-brand-50/50' : 'text-navy-950 hover:bg-gray-50/80'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center shrink-0 text-gray-600">
-                          {getCategoryIcon(item.title)}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${meta.iconBg}`}>
+                          {meta.icon}
                         </div>
-                        <span className="font-extrabold text-sm sm:text-base tracking-wide uppercase">
-                          {item.title}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="font-extrabold text-sm tracking-wide uppercase block">
+                            {item.title}
+                          </span>
+                          {meta.subtitle && (
+                            <p className="text-[11px] text-gray-500 font-medium truncate">
+                              {meta.subtitle}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                      <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
                     </Link>
                   )}
 
@@ -347,82 +364,6 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                         </div>
                       )}
 
-                      {/* Case 2: BAGS - Direct list without nested accordion maze */}
-                      {isBags && (
-                        <div className="bg-white rounded-xl p-2 border border-gray-100 shadow-2xs divide-y divide-gray-100">
-                          {item.columns![0]?.items.map((sub, sIdx) => (
-                            <Link
-                              key={sIdx}
-                              href={sub.href}
-                              onClick={onClose}
-                              className="flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold text-gray-800 hover:text-brand-600 hover:bg-gray-50 active:bg-gray-100 transition"
-                            >
-                              <div className="flex items-center gap-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                <span>{sub.title}</span>
-                              </div>
-                              {sub.badge && (
-                                <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200/50">
-                                  {sub.badge}
-                                </span>
-                              )}
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Case 3: ACCESSORIES - Grouped by Boys, Girls, Kids */}
-                      {isAccessories && (
-                        <div className="space-y-2">
-                          {item.columns!.map((col, cIdx) => {
-                            const nestedKey = `${idx}-${cIdx}`;
-                            const isNestedOpen = nestedExpanded === nestedKey;
-
-                            return (
-                              <div
-                                key={cIdx}
-                                className="bg-white rounded-xl border border-gray-100 overflow-hidden shadow-2xs"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => toggleSub(nestedKey)}
-                                  className="w-full flex items-center justify-between px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wider text-navy-950 hover:bg-gray-50 active:bg-gray-100 transition"
-                                >
-                                  <span>{col.heading}</span>
-                                  <div className="flex items-center gap-1 text-[10px] text-gray-400">
-                                    <span>{col.items.length} items</span>
-                                    <ChevronDown
-                                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                        isNestedOpen ? 'rotate-180 text-brand-600' : ''
-                                      }`}
-                                    />
-                                  </div>
-                                </button>
-
-                                {isNestedOpen && (
-                                  <div className="px-3 pb-2.5 pt-1 border-t border-gray-100 bg-gray-50/50 space-y-1 animate-fadeIn">
-                                    {col.items.map((sub, sIdx) => (
-                                      <Link
-                                        key={sIdx}
-                                        href={sub.href}
-                                        onClick={onClose}
-                                        className="flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-gray-700 hover:text-brand-600 hover:bg-white transition"
-                                      >
-                                        <span>{sub.title}</span>
-                                        {sub.badge && (
-                                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-brand-50 text-brand-600">
-                                            {sub.badge}
-                                          </span>
-                                        )}
-                                      </Link>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
@@ -431,48 +372,61 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
           </div>
 
           {/* Quick Shop By School Wing Section */}
-          <div className="px-4 py-3 bg-gray-50/60">
-            <div className="flex items-center justify-between mb-2">
+          <div className="px-4 py-3.5 bg-gray-50/70 border-t border-gray-100">
+            <div className="flex items-center justify-between mb-2.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                 Shop By School Wing
               </span>
-              <span className="text-[10px] text-brand-600 font-semibold">Classes Nursery - 12</span>
+              <span className="text-[10px] text-brand-600 font-semibold bg-brand-50 px-2 py-0.5 rounded-full">
+                Nursery – Class 12
+              </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 gap-2">
               <Link
                 href="/collections/kindergarten"
                 onClick={onClose}
-                className="py-2 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-orange-300 active:scale-95 transition shadow-2xs"
+                className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-amber-300 active:scale-[0.97] transition shadow-sm"
               >
-                <span className="block text-[11px] font-extrabold text-navy-950">Kindergarten</span>
-                <span className="text-[9px] text-gray-500">Nursery &amp; KG</span>
+                <span className="absolute inset-x-0 top-0 h-0.5 bg-amber-400" />
+                <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
+                  Kindergarten
+                </span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Nursery &amp; KG</span>
               </Link>
               <Link
                 href="/collections/middle-wing"
                 onClick={onClose}
-                className="py-2 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-blue-300 active:scale-95 transition shadow-2xs"
+                className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-navy-300 active:scale-[0.97] transition shadow-sm"
               >
-                <span className="block text-[11px] font-extrabold text-navy-950">Middle Wing</span>
-                <span className="text-[9px] text-gray-500">Classes 1 - 8</span>
+                <span className="absolute inset-x-0 top-0 h-0.5 bg-navy-600" />
+                <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
+                  Middle Wing
+                </span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Classes 1 – 8</span>
               </Link>
               <Link
                 href="/collections/senior-wing"
                 onClick={onClose}
-                className="py-2 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-emerald-300 active:scale-95 transition shadow-2xs"
+                className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-emerald-300 active:scale-[0.97] transition shadow-sm"
               >
-                <span className="block text-[11px] font-extrabold text-navy-950">Senior Wing</span>
-                <span className="text-[9px] text-gray-500">Classes 9 - 12</span>
+                <span className="absolute inset-x-0 top-0 h-0.5 bg-emerald-500" />
+                <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
+                  Senior Wing
+                </span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Classes 9 – 12</span>
               </Link>
             </div>
           </div>
 
           {/* School Uniform Compliance Trust Card */}
-          <div className="px-4 py-3">
-            <div className="p-3 rounded-xl bg-brand-50/50 border border-brand-100 flex items-start gap-2.5">
-              <ShieldCheck className="w-5 h-5 text-brand-600 shrink-0 mt-0.5" />
+          <div className="px-4 py-3.5 mt-auto">
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-50 to-white border border-slate-200/80 shadow-sm flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-200/60 flex items-center justify-center shrink-0 mt-0.5">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
               <div className="text-xs">
                 <span className="font-bold text-navy-950 block">100% School Uniform Compliant</span>
-                <p className="text-[10.5px] text-gray-600 mt-0.5 leading-snug">
+                <p className="text-[11px] text-gray-600 mt-0.5 leading-relaxed">
                   Manufactured to strict school dress codes: PT white, uniform black, durable non-marking soles.
                 </p>
               </div>
@@ -480,66 +434,68 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
           </div>
         </div>
 
-        {/* User Account & Quick Actions Footer Bar */}
-        <div className="p-3 bg-gray-50 border-t border-gray-200/80 shrink-0 grid grid-cols-2 gap-2 text-xs">
-          {user ? (
-            <Link
-              href={isAdmin ? '/admin' : '/account'}
-              onClick={onClose}
-              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy-950 hover:bg-navy-900 active:scale-98 text-white font-bold transition shadow-xs"
-            >
-              <User className="w-3.5 h-3.5 text-brand-400" />
-              <span className="truncate">{isAdmin ? 'Admin Panel' : 'My Account'}</span>
-            </Link>
-          ) : (
-            <Link
-              href="/login"
-              onClick={onClose}
-              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy-950 hover:bg-navy-900 active:scale-98 text-white font-bold transition shadow-xs"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>Sign In / Login</span>
-            </Link>
-          )}
+        {/* Unified Bottom Action Dock */}
+        <div className="px-3.5 pt-3 pb-2.5 bg-gray-50/90 border-t border-gray-200/80 shrink-0 space-y-2.5 safe-area-bottom">
+          {/* User Account & Track Order */}
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            {user ? (
+              <Link
+                href={isAdmin ? '/admin' : '/account'}
+                onClick={onClose}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy-950 hover:bg-navy-900 active:scale-[0.98] text-white font-bold transition shadow-sm"
+              >
+                <User className="w-3.5 h-3.5 text-brand-400" />
+                <span className="truncate">{isAdmin ? 'Admin Panel' : 'My Account'}</span>
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                onClick={onClose}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-navy-950 hover:bg-navy-900 active:scale-[0.98] text-white font-bold transition shadow-sm"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>Sign In / Login</span>
+              </Link>
+            )}
 
-          <Link
-            href="/track-order"
-            onClick={onClose}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 active:scale-98 text-navy-950 font-bold transition shadow-2xs"
-          >
-            <Truck className="w-3.5 h-3.5 text-brand-600" />
-            <span>Track Order</span>
-          </Link>
-        </div>
+            <Link
+              href="/track-order"
+              onClick={onClose}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-gray-200/90 bg-white hover:bg-gray-100/80 active:scale-[0.98] text-navy-950 font-bold transition shadow-sm"
+            >
+              <Truck className="w-3.5 h-3.5 text-brand-600" />
+              <span>Track Order</span>
+            </Link>
+          </div>
 
-        {/* Customer Help & WhatsApp Contact (App-style bottom dock) */}
-        <div className="p-3 bg-white border-t border-gray-100 shrink-0 space-y-2 safe-area-bottom">
           {/* Direct WhatsApp Assistance Button */}
           <a
             href="https://wa.me/918130458265?text=Hello%20Koskool%2C%20I%20need%20help%20with%20school%20shoes%20sizing%20or%20bulk%20order."
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white text-xs font-bold transition shadow-xs"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-bold transition shadow-sm"
           >
             <MessageCircle className="w-4 h-4 fill-white" />
-            <span>WhatsApp Support (9 AM - 7 PM)</span>
+            <span>WhatsApp Support (9 AM – 7 PM)</span>
           </a>
 
           {/* Quick factory location & call info */}
-          <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1 px-1">
+          <div className="flex items-center justify-between text-[11px] text-gray-500 pt-0.5 px-1">
             <a
               href="tel:+918130458265"
-              className="flex items-center gap-1 hover:text-brand-600 font-medium transition"
+              className="flex items-center gap-1.5 hover:text-brand-600 font-medium transition"
             >
               <Phone className="w-3 h-3 text-brand-600" />
               <span>+91 8130458265</span>
             </a>
 
+            <span className="text-gray-300" aria-hidden="true">•</span>
+
             <a
               href="https://www.google.com/maps/search/?api=1&query=Sector+2,+Bawana+Industrial+Area,+Delhi+110039"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1 hover:text-brand-600 font-medium transition"
+              className="flex items-center gap-1.5 hover:text-brand-600 font-medium transition"
             >
               <MapPin className="w-3 h-3 text-brand-600" />
               <span>Bawana Factory</span>

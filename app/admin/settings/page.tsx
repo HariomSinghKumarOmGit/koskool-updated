@@ -85,7 +85,7 @@ export default function AdminSettingsPage() {
                 Sector 2, Bawana Industrial Area, Delhi
               </span>
               <p className="text-gray-500 text-[11px]">
-                Primary production &amp; dispatch hub for school shoes and bags.
+                Primary production &amp; dispatch hub for school shoes.
               </p>
             </div>
 

@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Product, PRODUCTS } from '@/data/products';
+import { Product, PRODUCTS, getProductPriceForSize } from '@/data/products';
 import { PromoCode, INITIAL_PROMO_CODES } from '@/data/promocodes';
 import { getPromoCodes } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
@@ -349,7 +349,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const totalItems = useMemo(() => items.reduce((acc, item) => acc + item.quantity, 0), [items]);
   const subtotal = useMemo(
-    () => items.reduce((acc, item) => acc + item.product.price * item.quantity, 0),
+    () => items.reduce((acc, item) => acc + getProductPriceForSize(item.product, item.selectedSize) * item.quantity, 0),
     [items]
   );
   const freeShippingThreshold = 500;

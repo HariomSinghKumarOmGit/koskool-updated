@@ -3,6 +3,7 @@
 import React from 'react';
 import { Filter, X, RotateCcw } from 'lucide-react';
 import { getColorStyle } from '@/data/colors';
+import { getSavedColors } from '@/services/api';
 
 export interface FilterState {
   gender: string[];
@@ -31,6 +32,12 @@ export default function ProductFilters({
   availableColours,
   mode = 'all',
 }: ProductFiltersProps) {
+  const [, setColorsLoadedTick] = React.useState(0);
+
+  React.useEffect(() => {
+    getSavedColors().then(() => setColorsLoadedTick((t) => t + 1)).catch(() => {});
+  }, []);
+
   const toggleArrayItem = (key: keyof FilterState, val: string) => {
     const current = (filters[key] as string[]) || [];
     const updated = current.includes(val)

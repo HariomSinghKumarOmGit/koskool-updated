@@ -90,74 +90,7 @@ export const MAIN_NAVIGATION: NavItem[] = [
     ],
   },
 
-  // 3. ACCESSORIES
-  {
-    title: 'ACCESSORIES',
-    href: '/collections/accessories',
-    isMega: true,
-    columns: [
-      {
-        heading: 'BOYS ACCESSORIES',
-        href: '/collections/boys-accessories',
-        items: [
-          { title: 'Bag Accessories', href: '/collections/boys-bag-accessories' },
-          { title: 'Geometry Accessories', href: '/collections/boys-geometry-accessories' },
-          { title: 'Stationery Accessories', href: '/collections/boys-stationery-accessories' },
-          { title: 'School Essentials', href: '/collections/boys-school-essentials', badge: 'Care Kit' },
-          { title: 'Water Bottles', href: '/collections/boys-water-bottles', badge: 'Insulated' },
-          { title: 'Pencil Cases', href: '/collections/boys-pencil-cases' },
-        ],
-      },
-      {
-        heading: 'GIRLS ACCESSORIES',
-        href: '/collections/girls-accessories',
-        items: [
-          { title: 'Hair Accessories', href: '/collections/girls-hair-accessories', badge: 'Ribbons' },
-          { title: 'Bag Accessories', href: '/collections/girls-bag-accessories' },
-          { title: 'Dress Accessories', href: '/collections/girls-dress-accessories', badge: 'Socks' },
-          { title: 'Stationery Accessories', href: '/collections/girls-stationery-accessories' },
-          { title: 'School Essentials', href: '/collections/girls-school-essentials' },
-          { title: 'Water Bottles', href: '/collections/girls-water-bottles' },
-          { title: 'Pencil Cases', href: '/collections/girls-pencil-cases' },
-        ],
-      },
-      {
-        heading: 'KIDS ACCESSORIES',
-        href: '/collections/kids-accessories',
-        items: [
-          { title: 'Head Accessories', href: '/collections/kids-head-accessories' },
-          { title: 'Face Accessories', href: '/collections/kids-face-accessories' },
-          { title: 'Hair Accessories', href: '/collections/kids-hair-accessories' },
-          { title: 'Bag Accessories', href: '/collections/kids-bag-accessories' },
-          { title: 'School Essentials', href: '/collections/kids-school-essentials' },
-          { title: 'Water Bottles', href: '/collections/kids-water-bottles' },
-          { title: 'Pencil Cases', href: '/collections/kids-pencil-cases' },
-        ],
-      },
-    ],
-  },
-
-  // 4. BAGS
-  {
-    title: 'BAGS',
-    href: '/collections/bags',
-    isMega: false,
-    columns: [
-      {
-        heading: 'SHOP BAGS & BACKPACKS',
-        href: '/collections/bags',
-        items: [
-          { title: 'Boys School Bags', href: '/collections/boys-school-bags' },
-          { title: 'Girls School Bags', href: '/collections/girls-school-bags' },
-          { title: 'Kids School Bags', href: '/collections/kids-school-bags', badge: 'Junior' },
-          { title: 'School Backpacks', href: '/collections/school-backpacks', badge: 'Best Seller' },
-          { title: 'Multi-Compartment Bags', href: '/collections/multi-compartment-bags', badge: 'Heavy Duty' },
-        ],
-      },
-    ],
-  },
-
-  // 5. ABOUT
+  // 3. ABOUT
   {
     title: 'ABOUT',
     href: '/about',

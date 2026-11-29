@@ -42,11 +42,11 @@ import {
 import { Product } from '@/data/products';
 
 const PRESET_BANNER_IMAGES = [
-  { label: 'Bounceez Ergonomic Sole (Default)', desktop: '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg', mobile: '/cdn/shop/files/Bounceez-Mobile-Banner-landscape_a1472114-8617-4595-ad17-ba9ae43b7635.v_1772773044_width_1000.jpg' },
-  { label: 'Bloomsy Everyday Comfort', desktop: '/cdn/shop/files/Bloomsy-Web-Banner_47afcd51-e579-4b9f-a174-6a95c1fa1213.v_1781954684_width_5760.jpg', mobile: '/cdn/shop/files/Bloomsy-Mobile-Banner-landscape_75038556-3611-48b3-8b03-a433059825ee.v_1781954947_width_1000.jpg' },
-  { label: 'School Uniform Hero Banner', desktop: '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg', mobile: '/cdn/shop/files/School-Mobile-Banner_fbefffb6-4e80-496e-83b5-bf4a835d0fad.v_1767783342_width_1000.jpg' },
-  { label: 'PT & Athletic Drill Banner', desktop: '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg', mobile: '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg' },
-  { label: 'Kids & Junior Steps Banner', desktop: '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg', mobile: '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg' },
+  { label: 'KOSKOOL Classroom & Everyday (Default)', desktop: '/images/banners/fb1-desktop.jpg', mobile: '/images/banners/fb1-mobile.jpg' },
+  { label: 'KOSKOOL Everyday Comfort', desktop: '/images/banners/fb2-desktop.jpg', mobile: '/images/banners/fb2-mobile.jpg' },
+  { label: 'School Uniform Hero Banner', desktop: '/images/banners/hb1-desktop.jpg', mobile: '/images/banners/hb1-mobile.jpg' },
+  { label: 'PT & Athletic Drill Banner', desktop: '/images/banners/hb2-desktop.jpg', mobile: '/images/banners/hb2-desktop.jpg' },
+  { label: 'Kids & Junior Steps Banner', desktop: '/images/banners/hb3-desktop.jpg', mobile: '/images/banners/hb3-desktop.jpg' },
 ];
 
 export default function BannerShowcaseManager() {
@@ -63,7 +63,7 @@ export default function BannerShowcaseManager() {
     bannerDesktop: PRESET_BANNER_IMAGES[0].desktop,
     bannerMobile: PRESET_BANNER_IMAGES[0].mobile,
     bannerAlt: '',
-    bannerLink: '/collections/walkaroo-bounceez',
+    bannerLink: '/collections/school-shoes',
     gridRows: 2 as 1 | 2,
     is_active: true,
   });
@@ -215,7 +215,7 @@ export default function BannerShowcaseManager() {
       bannerDesktop: PRESET_BANNER_IMAGES[0].desktop,
       bannerMobile: PRESET_BANNER_IMAGES[0].mobile,
       bannerAlt: '',
-      bannerLink: '/collections/walkaroo-bounceez',
+      bannerLink: '/collections/school-shoes',
       gridRows: 2,
       is_active: true,
     });
@@ -261,14 +261,9 @@ export default function BannerShowcaseManager() {
         gridRows: formData.gridRows,
         is_active: formData.is_active,
         productIds: [
-          'wgp53283-tan',
-          'wgr53350-olive',
-          'wgp53283-black',
-          'wgr53512-olive',
-          'wgp53410-tan',
-          'wge53354-black',
-          'w1030-black',
-          'wv502-black',
+          'school-shoes-black-dlx',
+          'school-shoes-white-dlx',
+          'black-socks-shoes',
         ],
       });
       showToast(`Created new banner section successfully!`);
@@ -402,7 +397,7 @@ export default function BannerShowcaseManager() {
             Bottom Banners &amp; Product Grids
           </h2>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl leading-relaxed">
-            Manage the promotional banners displayed at the bottom of the homepage (like Bounceez &amp; Bloomsy), along with their product showcase grids (1 row or 2 rows). Add, edit, reorder banners and choose products with the Eye button.
+            Manage the promotional banners displayed at the bottom of the homepage (for KOSKOOL Collection Showcases), along with their product showcase grids (1 row or 2 rows). Add, edit, reorder banners and choose products with the Eye button.
           </p>
         </div>
 
@@ -693,7 +688,7 @@ export default function BannerShowcaseManager() {
                             <Image
                               src={
                                 prod.images[0] ||
-                                '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'
+                                '/images/products/school-shoes-black-dlx.jpg'
                               }
                               alt={prod.name}
                               fill
@@ -777,7 +772,7 @@ export default function BannerShowcaseManager() {
                   type="text"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g. BOUNCEEZ - A Perfect Cushion For Your Foot"
+                  placeholder="e.g. KOSKOOL - Classroom & Everyday School Shoes"
                   className="w-full text-xs font-semibold px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-brand-600"
                   required
                 />
@@ -1149,7 +1144,7 @@ export default function BannerShowcaseManager() {
                   type="text"
                   value={formData.bannerLink}
                   onChange={(e) => setFormData({ ...formData, bannerLink: e.target.value })}
-                  placeholder="e.g. /collections/walkaroo-bounceez"
+                  placeholder="e.g. /collections/school-shoes"
                   className="w-full text-xs font-semibold px-3 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:border-brand-600"
                 />
               </div>
@@ -1304,7 +1299,7 @@ export default function BannerShowcaseManager() {
                         <Image
                           src={
                             prod.images[0] ||
-                            '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'
+                            '/images/products/school-shoes-black-dlx.jpg'
                           }
                           alt={prod.name}
                           fill

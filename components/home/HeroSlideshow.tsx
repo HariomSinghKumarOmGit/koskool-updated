@@ -115,7 +115,7 @@ export default function HeroSlideshow() {
   }
 
   const activeIndex = currentSlide < slides.length ? currentSlide : 0;
-  const fallbackImage = DEFAULT_HERO_SLIDES[0]?.desktopImage || '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg';
+  const fallbackImage = DEFAULT_HERO_SLIDES[0]?.desktopImage || '/images/banners/hb1-desktop.jpg';
 
   return (
     <div

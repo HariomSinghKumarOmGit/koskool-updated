@@ -5,8 +5,6 @@ import HeroSlideshow from '@/components/home/HeroSlideshow';
 import MarqueeTicker from '@/components/home/MarqueeTicker';
 import ShopByFootwear from '@/components/home/ShopByFootwear';
 import ShopBySchoolLevel from '@/components/home/ShopBySchoolLevel';
-import ExploreAccessories from '@/components/home/ExploreAccessories';
-import PopularBags from '@/components/home/PopularBags';
 import PopularSchoolPicks from '@/components/home/PopularSchoolPicks';
 import FeaturedProductShowcase from '@/components/home/FeaturedProductShowcase';
 import BannerSectionShowcase from '@/components/home/BannerSectionShowcase';
@@ -19,8 +17,6 @@ const SECTION_COMPONENTS: Record<string, React.ComponentType> = {
   marquee: MarqueeTicker,
   shop_footwear: ShopByFootwear,
   school_level: ShopBySchoolLevel,
-  explore_accessories: ExploreAccessories,
-  popular_bags: PopularBags,
   popular_picks: PopularSchoolPicks,
   featured_spotlight: FeaturedProductShowcase,
   banner_showcase: BannerSectionShowcase,
@@ -71,9 +67,14 @@ export default function HomePage() {
     return <HomePageSkeleton />;
   }
 
-  // Filter only active sections and render in ordered sequence
+  // Filter only active sections (excluding removed bags/accessories) and render in ordered sequence
   const activeSections = sections
-    .filter((sec) => sec.is_active !== false)
+    .filter(
+      (sec) =>
+        sec.is_active !== false &&
+        sec.id !== 'explore_accessories' &&
+        sec.id !== 'popular_bags'
+    )
     .sort((a, b) => a.display_order - b.display_order);
 
   return (

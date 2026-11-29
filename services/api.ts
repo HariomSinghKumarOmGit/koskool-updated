@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { PRODUCTS, Product, getProductsByCollection } from '@/data/products';
 import { ProductReview, DEFAULT_PRODUCT_REVIEWS, generateSeedReviewsForProduct } from '@/data/defaultReviews';
+import { SavedColor, DEFAULT_SAVED_COLORS, registerCustomColors } from '@/data/colors';
 
 export type { ProductReview };
 
@@ -218,11 +219,9 @@ function setCache(key: string, val: any) {
 
 // Default Categories
 const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'cat-1', slug: 'school-shoes', name: 'School Uniform Shoes', description: 'Mandatory assembly & uniform compliant formal shoes', image_url: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg', display_order: 1, is_active: true, show_on_homepage: true, starting_price: '₹499', badge: 'Morning Assembly' },
-  { id: 'cat-2', slug: 'sports-shoes', name: 'PT & Sports Shoes', description: 'Non-marking white sneakers for PT drill & playground', image_url: '/cdn/shop/files/WGE53354-BLACK-GENTS_4d4814a1-64d8-45b9-a7b8-722cf22d3c8e.v_1786511261_width_1600.jpg', display_order: 2, is_active: true, show_on_homepage: true, starting_price: '₹549', badge: 'PT & Drill' },
-  { id: 'cat-3', slug: 'fabric-shoes', name: 'Fabric & Canvas Shoes', description: 'Breathable canvas shoes for daily routine', image_url: '/cdn/shop/files/W1030-BLACK-GENTS_37127caa-12a4-4e9c-914b-f06d017577a5.v_1786513424_width_1600.jpg', display_order: 3, is_active: true, show_on_homepage: true, starting_price: '₹399', badge: 'Summer Light' },
-  { id: 'cat-4', slug: 'bags', name: 'School Backpacks', description: 'Dual-compartment spine-support student bags', image_url: '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg', display_order: 4, is_active: true, show_on_homepage: false, starting_price: '₹649', badge: 'Spine Support' },
-  { id: 'cat-5', slug: 'accessories', name: 'Student Accessories', description: 'Water bottles, geometry boxes, pencil pouches, and socks', image_url: '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg', display_order: 5, is_active: true, show_on_homepage: false, starting_price: '₹99', badge: 'Everyday Kits' },
+  { id: 'cat-1', slug: 'school-shoes', name: 'School Uniform Shoes', description: 'Mandatory assembly & uniform compliant formal shoes', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 1, is_active: true, show_on_homepage: true, starting_price: '₹499', badge: 'Morning Assembly' },
+  { id: 'cat-2', slug: 'sports-shoes', name: 'PT & Sports Shoes', description: 'Non-marking white sneakers for PT drill & playground', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 2, is_active: true, show_on_homepage: true, starting_price: '₹549', badge: 'PT & Drill' },
+  { id: 'cat-3', slug: 'fabric-shoes', name: 'Fabric & Canvas Shoes', description: 'Breathable canvas shoes for daily routine', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 3, is_active: true, show_on_homepage: true, starting_price: '₹399', badge: 'Summer Light' },
 ];
 
 // Helper to test if string is a valid UUID
@@ -236,7 +235,7 @@ const DEFAULT_PROMO_CODES: PromoCode[] = [
   {
     id: 'pr-welcome10',
     code: 'WELCOME10',
-    description: '10% OFF on all school footwear & accessories (Min. order ₹499)',
+    description: '10% OFF on all school footwear (Min. order ₹499)',
     discount_type: 'percentage',
     discount_value: 10,
     min_order_amount: 499,
@@ -280,7 +279,7 @@ const DEFAULT_PROMO_CODES: PromoCode[] = [
   {
     id: 'pr-save50',
     code: 'SCHOOL50',
-    description: 'Flat ₹50 OFF on any stationery or bottle accessory order',
+    description: 'Flat ₹50 OFF on any school shoes order',
     discount_type: 'fixed',
     discount_value: 50,
     min_order_amount: 399,
@@ -294,57 +293,31 @@ const DEFAULT_PROMO_CODES: PromoCode[] = [
 const DEFAULT_ORDERS: Order[] = [];
 
 // Default Inquiries
-const DEFAULT_INQUIRIES: CustomerInquiry[] = [
-  {
-    id: 'inq-1',
-    customer_name: 'Principal R. K. Sharma',
-    email: 'rksharma.dps@gmail.com',
-    phone: '+91 98112 00001',
-    inquiry_type: 'Bulk Quotation',
-    subject: 'Bulk order for 500 pairs of Boys & Girls Uniform Shoes (Session 2026)',
-    message: 'We are seeking an institutional quotation for 500 pairs of standard black school shoes and white sports shoes for our kindergarten and middle wing students. Please share catalogue price list with factory-direct discount tiers.',
-    quotation_details: { estimatedPairs: 500, deliveryMonth: 'March 2026' },
-    is_read: false,
-    status: 'Pending',
-    created_at: new Date(Date.now() - 3600000 * 3).toISOString(),
-  },
-  {
-    id: 'inq-2',
-    customer_name: 'Pooja Aggarwal',
-    email: 'pooja.agg@gmail.com',
-    phone: '+91 99581 23456',
-    inquiry_type: 'Size Exchange',
-    subject: 'Request for size exchange from 10C to 11C',
-    message: 'Received order KS-849201 today. The shoes look great but size 10C is a bit tight for my 5-year-old son. How can I initiate an exchange for size 11C?',
-    is_read: true,
-    status: 'In Progress',
-    created_at: new Date(Date.now() - 3600000 * 18).toISOString(),
-  },
-];
+const DEFAULT_INQUIRIES: CustomerInquiry[] = [];
 
 // Default Banners
 const DEFAULT_BANNERS: PromotionalBanner[] = [
   {
     id: 'ban-1',
-    title: 'Back-to-School Season 2026',
-    subtitle: 'Uniform compliant shoes engineered for 8 hours of standing, marching & running.',
-    badge: 'ANNUAL ADMISSIONS SALE',
-    image_url: '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg',
-    primary_cta_text: 'Explore Boys Shoes',
-    primary_cta_link: '/collections/boys',
-    secondary_cta_text: 'Explore Girls Shoes',
-    secondary_cta_link: '/collections/girls',
+    title: 'Ready for Every School Day',
+    subtitle: 'Complete uniform footwear and school essentials built for comfort from morning assembly to last bell.',
+    badge: 'KOSKOOL OFFICIAL',
+    image_url: '/images/banners/hb1-desktop.jpg',
+    primary_cta_text: 'Shop School Shoes',
+    primary_cta_link: '/collections/school-shoes',
+    secondary_cta_text: 'Shop Boys',
+    secondary_cta_link: '/collections/boys',
     display_order: 1,
     is_active: true,
   },
   {
     id: 'ban-2',
-    title: 'High-Impact PT & Sports Drills',
-    subtitle: 'Non-marking white sole sneakers with shock-absorbing honeycomb insoles.',
-    badge: 'SPORTS DAY READY',
-    image_url: '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg',
-    primary_cta_text: 'Shop Sports Footwear',
-    primary_cta_link: '/collections/boys-sports-shoes-middle-wing',
+    title: 'Classroom & Everyday School Shoes',
+    subtitle: 'Uniform compliant black, white, and socks shoes across all size ranges.',
+    badge: 'FOOTER BANNER',
+    image_url: '/images/banners/fb1-desktop.jpg',
+    primary_cta_text: 'Explore Collection',
+    primary_cta_link: '/collections/school-shoes',
     display_order: 2,
     is_active: true,
   },
@@ -380,7 +353,8 @@ export function formatDbProduct(item: any): Product {
     additionalInfo: item.additional_info ?? item.additionalInfo ?? undefined,
     shippingInfo: item.shipping_info ?? item.shippingInfo ?? undefined,
     capacity: item.capacity,
-    images: item.images && item.images.length > 0 ? item.images : ['/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'],
+    sizePrices: item.size_prices ?? item.sizePrices ?? PRODUCTS.find((p) => p.id === item.id || p.slug === item.slug)?.sizePrices,
+    images: item.images && item.images.length > 0 ? item.images : ['/images/products/school-shoes-black-dlx.jpg'],
     rating: Number(item.rating ?? 4.8),
     reviewCount: Number(item.review_count ?? item.reviewCount ?? 100),
     isPopular: item.is_popular ?? item.isPopular,
@@ -489,12 +463,19 @@ export async function getPreviewProducts(options?: {
     const { data, error } = await query;
 
     if (!error && data && data.length > 0) {
-      const mapped = data.map((item: any) => {
-        const prod = formatDbProduct(item);
-        // Only keep first 2 preview images on home page to save memory and data
-        prod.images = prod.images.slice(0, 2);
-        return prod;
-      });
+      const mapped = data
+        .map((item: any) => {
+          const prod = formatDbProduct(item);
+          // Only keep first 2 preview images on home page to save memory and data
+          prod.images = prod.images.slice(0, 2);
+          return prod;
+        })
+        .filter(
+          (p) =>
+            !['bags', 'accessories', 'sandals'].includes(p.productType) &&
+            p.gender !== 'mens' &&
+            p.gender !== 'women'
+        );
 
       previewListCache.set(cacheKey, { data: mapped, timestamp: Date.now() });
       return mapped;
@@ -561,7 +542,12 @@ export async function getAllCatalogProducts(): Promise<Product[]> {
           mergedMap.set(p.id, p);
         }
       });
-      const result = Array.from(mergedMap.values());
+      const result = Array.from(mergedMap.values()).filter(
+        (p) =>
+          !['bags', 'accessories', 'sandals'].includes(p.productType) &&
+          p.gender !== 'mens' &&
+          p.gender !== 'women'
+      );
       catalogCache = { data: result, timestamp: Date.now() };
       return result;
     }
@@ -578,7 +564,12 @@ export async function getAllCatalogProducts(): Promise<Product[]> {
     }
   });
 
-  const result = Array.from(mergedMap.values());
+  const result = Array.from(mergedMap.values()).filter(
+    (p) =>
+      !['bags', 'accessories', 'sandals'].includes(p.productType) &&
+      p.gender !== 'mens' &&
+      p.gender !== 'women'
+  );
   catalogCache = { data: result, timestamp: Date.now() };
   return result;
 }
@@ -723,6 +714,18 @@ export async function getProducts(params?: {
   };
 }
 
+function normalizeSizePrices(sizePrices?: Record<string, number | string>): Record<string, number> | undefined {
+  if (!sizePrices || typeof sizePrices !== 'object') return undefined;
+  const cleaned: Record<string, number> = {};
+  for (const [size, val] of Object.entries(sizePrices)) {
+    const num = Number(val);
+    if (size && Number.isFinite(num) && num > 0) {
+      cleaned[size] = num;
+    }
+  }
+  return cleaned;
+}
+
 export async function createProduct(product: Partial<Product>): Promise<{ success: boolean; data?: any; error?: string }> {
   const newId = product.id || `ks-${Date.now().toString(36)}`;
   const slug = product.slug || product.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || newId;
@@ -730,6 +733,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   const price = Number(product.price) || 499;
   const originalPrice = Number(product.originalPrice) || price || 699;
   const discountPercent = product.discountPercent ?? (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0);
+  const normalizedSizePrices = normalizeSizePrices(product.sizePrices);
 
   const dbPayload: any = {
     id: newId,
@@ -747,7 +751,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     sizes: product.sizes || ['1', '2', '3', '4'],
     colours: product.colours || ['Black'],
     primary_colour: product.primaryColour || 'Black',
-    images: product.images && product.images.length > 0 ? product.images : ['/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'],
+    images: product.images && product.images.length > 0 ? product.images : ['/images/products/school-shoes-black-dlx.jpg'],
     rating: Number(product.rating ?? 4.8),
     review_count: Number(product.reviewCount ?? 100),
     features: product.features || [],
@@ -765,6 +769,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   if (product.categoryOptions) dbPayload.category_options = product.categoryOptions;
   if (product.additionalInfo) dbPayload.additional_info = product.additionalInfo;
   if (product.shippingInfo) dbPayload.shipping_info = product.shippingInfo;
+  if (normalizedSizePrices !== undefined) dbPayload.size_prices = normalizedSizePrices;
 
   // Try Supabase insert
   try {
@@ -778,6 +783,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
         delete fallbackPayload.category_options;
         delete fallbackPayload.additional_info;
         delete fallbackPayload.shipping_info;
+        delete fallbackPayload.size_prices;
         await supabase.from('products').insert([fallbackPayload]);
       }
     }
@@ -795,6 +801,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     price,
     originalPrice,
     discountPercent,
+    sizePrices: normalizedSizePrices,
     gender: (product.gender as any) || 'boys',
     schoolLevel: product.schoolLevel && product.schoolLevel.length > 0 ? product.schoolLevel : ['middle-wing'],
     productType: (product.productType as any) || 'school-shoes',
@@ -842,6 +849,7 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
     if (updates.description !== undefined) dbUpdates.description = updates.description;
     if (updates.images !== undefined) dbUpdates.images = updates.images;
     if (updates.sizes !== undefined) dbUpdates.sizes = updates.sizes;
+    if (updates.sizePrices !== undefined) dbUpdates.size_prices = normalizeSizePrices(updates.sizePrices) || {};
     if (updates.colours !== undefined) dbUpdates.colours = updates.colours;
     if (updates.primaryColour !== undefined) dbUpdates.primary_colour = updates.primaryColour;
     if (updates.rating !== undefined) dbUpdates.rating = Number(updates.rating);
@@ -869,6 +877,7 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
         delete safeUpdates.category_options;
         delete safeUpdates.additional_info;
         delete safeUpdates.shipping_info;
+        delete safeUpdates.size_prices;
         await supabase.from('products').update(safeUpdates).eq('id', id);
       }
     }
@@ -958,7 +967,7 @@ export async function getCategories(): Promise<Category[]> {
           slug: d.slug,
           name: d.name,
           description: d.description || '',
-          image_url: d.image_url || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+          image_url: d.image_url || '/images/products/school-shoes-black-dlx.jpg',
           display_order: d.display_order ?? 0,
           is_active: d.is_active !== false,
           show_on_homepage: localMatch?.show_on_homepage !== undefined ? localMatch.show_on_homepage : true,
@@ -976,14 +985,17 @@ export async function getCategories(): Promise<Category[]> {
       });
 
       formatted.sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
-      setCache(LOCAL_STORAGE_CATEGORIES_KEY, formatted);
-      return formatted;
+      const filteredCats = formatted.filter((c) => !['bags', 'accessories', 'sandals'].includes(c.slug));
+      setCache(LOCAL_STORAGE_CATEGORIES_KEY, filteredCats);
+      return filteredCats;
     }
   } catch (err) {
     console.warn('Supabase getCategories error:', err);
   }
 
-  return getCache<Category[]>(LOCAL_STORAGE_CATEGORIES_KEY, DEFAULT_CATEGORIES);
+  return getCache<Category[]>(LOCAL_STORAGE_CATEGORIES_KEY, DEFAULT_CATEGORIES).filter(
+    (c) => !['bags', 'accessories', 'sandals'].includes(c.slug)
+  );
 }
 
 export async function createCategory(cat: Partial<Category>) {
@@ -992,7 +1004,7 @@ export async function createCategory(cat: Partial<Category>) {
     slug,
     name: cat.name || 'New Category',
     description: cat.description || '',
-    image_url: cat.image_url || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image_url: cat.image_url || '/images/products/school-shoes-black-dlx.jpg',
     display_order: cat.display_order ?? 1,
     is_active: cat.is_active !== undefined ? cat.is_active : true,
   };
@@ -1369,7 +1381,7 @@ export async function createPromotionalBanner(banner: Partial<PromotionalBanner>
     title: banner.title || 'Promotional Announcement',
     subtitle: banner.subtitle || '',
     badge: banner.badge || 'SPECIAL OFFER',
-    image_url: banner.image_url || '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg',
+    image_url: banner.image_url || '/images/banners/hb1-desktop.jpg',
     primary_cta_text: banner.primary_cta_text || 'Shop Now',
     primary_cta_link: banner.primary_cta_link || '/collections/boys',
     secondary_cta_text: banner.secondary_cta_text || '',
@@ -2344,13 +2356,11 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
   { id: 'hero', name: 'Hero Banner Slideshow', description: 'Primary carousel with official 2026 uniform slides & action CTA buttons', badge: 'Hero Top', display_order: 1, is_active: true },
   { id: 'shop_footwear', name: 'Shop By Footwear Carousel', description: 'Interactive carousel of footwear categories with starting prices', badge: 'Category Showcase', display_order: 2, is_active: true },
   { id: 'school_level', name: 'Shop By School Level', description: 'Kindergarten, Middle Wing, and Senior Wing segmented cards', badge: 'Grade Levels', display_order: 3, is_active: true },
-  { id: 'explore_accessories', name: 'Student Accessories Showcase', description: 'Boys, Girls, and Kids accessories cards & school essentials', badge: 'Accessories', display_order: 4, is_active: true },
-  { id: 'popular_bags', name: 'Popular School Bags', description: 'Heavy-duty & ergonomic spinal support backpack carousel', badge: 'Backpacks', display_order: 5, is_active: true },
-  { id: 'popular_picks', name: 'Popular School Picks', description: 'Interactive tabs (All, Boys, Girls, Bags) with product cards', badge: 'Trending', display_order: 6, is_active: true },
-  { id: 'featured_spotlight', name: 'Trending Spotlight Product', description: 'Full sticky product detail view with multi-image gallery & sizing', badge: 'Spotlight', display_order: 7, is_active: true },
-  { id: 'banner_showcase', name: 'Collection Banners & Grid', description: 'Walkaroo Bounceez & Bloomsy featured collection cards', badge: 'Banners', display_order: 8, is_active: true },
-  { id: 'trust_reviews', name: 'School Trust & Reviews', description: 'Parent testimonials, verified school partner badges & metrics', badge: 'Social Proof', display_order: 9, is_active: true },
-  { id: 'marquee', name: 'Announcement Ticker', description: 'Running school trust ticker & seasonal notices', badge: 'Ticker', display_order: 10, is_active: true },
+  { id: 'popular_picks', name: 'Popular School Picks', description: 'Interactive tabs with school footwear product cards', badge: 'Trending', display_order: 4, is_active: true },
+  { id: 'featured_spotlight', name: 'Trending Spotlight Product', description: 'Full sticky product detail view with multi-image gallery & sizing', badge: 'Spotlight', display_order: 5, is_active: true },
+  { id: 'banner_showcase', name: 'Collection Banners & Grid', description: 'Featured school footwear collection cards', badge: 'Banners', display_order: 6, is_active: true },
+  { id: 'trust_reviews', name: 'School Trust & Reviews', description: 'Parent testimonials, verified school partner badges & metrics', badge: 'Social Proof', display_order: 7, is_active: true },
+  { id: 'marquee', name: 'Announcement Ticker', description: 'Running school trust ticker & seasonal notices', badge: 'Ticker', display_order: 8, is_active: true },
 ];
 
 export async function getHomepageSections(): Promise<HomepageSection[]> {
@@ -2370,7 +2380,9 @@ export async function getHomepageSections(): Promise<HomepageSection[]> {
         is_active: row.is_active,
       }));
       setCache(LOCAL_STORAGE_HOMEPAGE_SECTIONS_KEY, mapped);
-      return mapped.filter((s) => s.id !== 'school_bundles');
+      return mapped.filter(
+        (s) => s.id !== 'school_bundles' && s.id !== 'explore_accessories' && s.id !== 'popular_bags'
+      );
     }
   } catch (err) {
     console.warn('getHomepageSections Supabase fallback:', err);
@@ -2378,7 +2390,7 @@ export async function getHomepageSections(): Promise<HomepageSection[]> {
   // 2. Fallback to localStorage
   const sections = getCache<HomepageSection[]>(LOCAL_STORAGE_HOMEPAGE_SECTIONS_KEY, DEFAULT_HOMEPAGE_SECTIONS);
   return [...sections]
-    .filter((sec) => sec.id !== 'school_bundles')
+    .filter((sec) => sec.id !== 'school_bundles' && sec.id !== 'explore_accessories' && sec.id !== 'popular_bags')
     .sort((a, b) => a.display_order - b.display_order);
 }
 
@@ -2458,7 +2470,7 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     id: 'school-shoes',
     title: 'School Shoes',
     subtitle: 'Uniform-ready black & white formal shoes engineered with scuff-resistant leather and anti-skid grip.',
-    image: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image: '/images/products/school-shoes-black-dlx.jpg',
     tag: 'Morning Assembly Ready',
     href: '/collections/school-shoes',
     features: ['Velcro & Lace-Up', 'Cushioned Insoles', 'Scuff Resistant'],
@@ -2471,7 +2483,7 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     id: 'sports-shoes',
     title: 'PT & Sports Shoes',
     subtitle: 'All-white PT & athletic sneakers designed for playground speed, drill days, and physical training.',
-    image: '/cdn/shop/files/SGE24001-WhiteBlue_0f422c14-0bd9-47ae-8183-cac6302b38b8.v_1786512168_width_1600.jpg',
+    image: '/images/products/school-shoes-white-dlx.jpg',
     tag: 'PT & Games Approved',
     href: '/collections/sports-shoes',
     features: ['Honeycomb Air-Mesh', 'Non-Marking Soles', 'EVA Cushioning'],
@@ -2484,7 +2496,7 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     id: 'fabric-shoes',
     title: 'Fabric & Canvas Shoes',
     subtitle: 'Pure cotton vulcanized canvas shoes built for drill exercises, march pasts, and summer breathability.',
-    image: '/cdn/shop/files/WE1356-Black_3dd08639-1ba0-4c08-86fb-b5ddf6184a12.v_1781172079_width_1600.jpg',
+    image: '/images/products/school-shoes-black-dlx.jpg',
     tag: 'Drill & Summer Comfort',
     href: '/collections/fabric-shoes',
     features: ['Washable Canvas', 'Flexible Gum Sole', 'Cool Airflow'],
@@ -2497,7 +2509,7 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     id: 'girls-ballerinas',
     title: 'Girls Uniform Ballerinas',
     subtitle: 'Classic Mary Jane slip-ons with secure buckle/velcro straps and memory foam footbed for all-day comfort.',
-    image: '/cdn/shop/files/WE2362-Black-Ladies_37f3a155-dc4d-48d2-97a2-c5d95c6c7d49.v_1786512084_width_1600.jpg',
+    image: '/images/products/school-shoes-black-dlx.jpg',
     tag: 'Girls Daily Assembly',
     href: '/collections/girls',
     features: ['Padded Collar', 'Arch Support', 'Non-Slip Sole'],
@@ -2510,7 +2522,7 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     id: 'kindergarten-velcro',
     title: 'Junior Easy-Strap Shoes',
     subtitle: 'Super lightweight self-fastening velcro shoes designed specifically for nursery and kindergarten students.',
-    image: '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image: '/images/products/school-shoes-black-dlx.jpg',
     tag: 'Early Steps Special',
     href: '/collections/kindergarten',
     features: ['Dual Velcro', 'Under 200g Weight', 'Toe Protection'],
@@ -2584,7 +2596,7 @@ export async function createFootwearCategory(card: Partial<FootwearCategoryCard>
     id: card.id || `footwear-cat-${Date.now()}`,
     title: card.title || 'New Footwear Category',
     subtitle: card.subtitle || 'Premium footwear engineered for student comfort.',
-    image: card.image || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+    image: card.image || '/images/products/school-shoes-black-dlx.jpg',
     tag: card.tag || 'Popular Choice',
     href: card.href || '/collections/school-shoes',
     features: card.features || ['Cushioned Insole', 'Anti-Slip Sole'],
@@ -2680,50 +2692,82 @@ export interface HeroSlide {
 export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   {
     id: 1,
-    desktopImage: '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg',
-    mobileImage: '/cdn/shop/files/School-Mobile-Banner_fbefffb6-4e80-496e-83b5-bf4a835d0fad.v_1767783342_width_1000.jpg',
-    badge: 'KOSKOOL OFFICIAL 2026',
-    title: 'Every Step Begins with KOSKOOL.',
-    subtitle: 'Discover school-ready footwear and everyday essentials for every stage of their school journey.',
-    primaryCtaText: 'Shop Boys',
-    primaryCtaLink: '/collections/boys',
-    secondaryCtaText: 'Shop Girls',
-    secondaryCtaLink: '/collections/girls',
-    tertiaryCtaText: 'Explore Accessories',
-    tertiaryCtaLink: '/collections/accessories',
+    desktopImage: '/images/banners/hb1-desktop.jpg',
+    mobileImage: '/images/banners/hb1-mobile.jpg',
+    badge: 'KOSKOOL OFFICIAL',
+    title: 'Ready for Every School Day',
+    subtitle: 'Complete uniform footwear and school essentials built for comfort from morning assembly to last bell.',
+    primaryCtaText: 'Shop School Shoes',
+    primaryCtaLink: '/collections/school-shoes',
+    secondaryCtaText: 'Shop Boys',
+    secondaryCtaLink: '/collections/boys',
+    tertiaryCtaText: 'Shop Girls',
+    tertiaryCtaLink: '/collections/girls',
     display_order: 1,
     is_active: true,
   },
   {
     id: 2,
-    desktopImage: '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg',
-    mobileImage: '/cdn/shop/files/Sports-Shoe-Mobile-Web-Banner_69c9e92b-1fbd-4f10-b3ec-b73554dfe45c.v_1778128140_width_1000.jpg',
-    badge: 'PT & SPORTS UNIFORM',
-    title: 'Built for High-Speed Drills & PT Days.',
-    subtitle: 'Non-marking white sports soles with honeycomb shock-absorption for all sports grounds.',
-    primaryCtaText: "Boys' Sports",
-    primaryCtaLink: '/collections/boys-sports-shoes-middle-wing',
-    secondaryCtaText: "Girls' Sports",
-    secondaryCtaLink: '/collections/girls-sports-shoes-middle-wing',
-    tertiaryCtaText: 'Explore Bags',
-    tertiaryCtaLink: '/collections/bags',
+    desktopImage: '/images/banners/hb2-desktop.jpg',
+    mobileImage: '/images/banners/hb2-mobile.jpg',
+    badge: 'ALL-DAY COMFORT',
+    title: 'Step Into Confidence Together',
+    subtitle: 'Lightweight, durable black school shoes engineered for active students across every grade.',
+    primaryCtaText: 'Shop Boys',
+    primaryCtaLink: '/collections/boys',
+    secondaryCtaText: 'Shop Girls',
+    secondaryCtaLink: '/collections/girls',
+    tertiaryCtaText: 'All Footwear',
+    tertiaryCtaLink: '/collections/school-shoes',
     display_order: 2,
     is_active: true,
   },
   {
     id: 3,
-    desktopImage: '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg',
-    mobileImage: '/cdn/shop/files/Kids-Mobile-Banner.v_1768369268_width_1000.jpg',
-    badge: 'KINDERGARTEN SPECIAL',
-    title: 'Tiny Steps, Sturdy Foundations.',
-    subtitle: 'Easy-strap velcro shoes and lightweight bags engineered for nursery & junior students.',
-    primaryCtaText: 'Kindergarten Footwear',
-    primaryCtaLink: '/collections/kindergarten',
-    secondaryCtaText: 'Kids Accessories',
-    secondaryCtaLink: '/collections/kids-accessories',
-    tertiaryCtaText: 'Junior Bags',
-    tertiaryCtaLink: '/collections/kids-school-bags',
+    desktopImage: '/images/banners/hb3-desktop.jpg',
+    mobileImage: '/images/banners/hb3-mobile.jpg',
+    badge: 'BACK TO SCHOOL',
+    title: 'From School Bus to Classroom',
+    subtitle: 'Anti-skid soles and cushioned support made for busy school mornings and playground play.',
+    primaryCtaText: 'Explore Collection',
+    primaryCtaLink: '/collections/school-shoes',
+    secondaryCtaText: 'Kindergarten',
+    secondaryCtaLink: '/collections/kindergarten',
+    tertiaryCtaText: 'Middle Wing',
+    tertiaryCtaLink: '/collections/middle-wing',
     display_order: 3,
+    is_active: true,
+  },
+  {
+    id: 4,
+    desktopImage: '/images/banners/hb4-desktop.jpg',
+    mobileImage: '/images/banners/hb4-mobile.jpg',
+    badge: 'SENIOR & MIDDLE WING',
+    title: 'Approved by Students & Parents',
+    subtitle: 'Uniform-compliant school footwear available in sizes 7C through 10.',
+    primaryCtaText: 'Shop Now',
+    primaryCtaLink: '/collections/middle-wing',
+    secondaryCtaText: 'Senior Wing',
+    secondaryCtaLink: '/collections/senior-wing',
+    tertiaryCtaText: 'All Shoes',
+    tertiaryCtaLink: '/collections/school-shoes',
+    display_order: 4,
+    is_active: true,
+  },
+  {
+    id: 5,
+    desktopImage: '/images/banners/hb5-desktop.jpg',
+    mobileImage: '/images/banners/hb5-mobile.jpg',
+    badge: 'CLASSROOM READY',
+    title: 'Built for Little Learners',
+    subtitle: 'Easy-wear school shoes designed for comfort, grip, and everyday classroom adventures.',
+    primaryCtaText: 'Shop Kindergarten',
+    primaryCtaLink: '/collections/kindergarten',
+    secondaryCtaText: 'School Shoes',
+    secondaryCtaLink: '/collections/school-shoes',
+    tertiaryCtaText: 'Socks Shoes',
+    tertiaryCtaLink: '/collections/fabric-shoes',
+    display_order: 5,
     is_active: true,
   },
 ];
@@ -2776,8 +2820,8 @@ export async function createHeroSlide(slide: Partial<HeroSlide>) {
     badge: slide.badge || 'OFFICIAL 2026',
     title: slide.title || 'New Highlight Banner',
     subtitle: slide.subtitle || 'Shop student uniform and footwear collections with instant home delivery.',
-    desktopImage: slide.desktopImage || '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg',
-    mobileImage: slide.mobileImage || slide.desktopImage || '/cdn/shop/files/School-Mobile-Banner_fbefffb6-4e80-496e-83b5-bf4a835d0fad.v_1767783342_width_1000.jpg',
+    desktopImage: slide.desktopImage || '/images/banners/hb1-desktop.jpg',
+    mobileImage: slide.mobileImage || slide.desktopImage || '/images/banners/hb1-mobile.jpg',
     primaryCtaText: slide.primaryCtaText || 'Explore Now',
     primaryCtaLink: slide.primaryCtaLink || '/collections/boys',
     secondaryCtaText: slide.secondaryCtaText || 'Shop Collection',
@@ -2842,12 +2886,12 @@ export const DEFAULT_SCHOOL_LEVELS: SchoolLevelItem[] = [
     id: 'kindergarten',
     title: 'Kindergarten',
     subtitle: 'Nursery to Prep (Ages 3-6)',
-    description: 'Ultra-cushioned shoes with self-fastening velcro straps, featherlight school bags, and spill-proof sipper bottles.',
+    description: 'Ultra-cushioned school shoes with self-fastening velcro straps and soft padded collars for tiny feet.',
     badge: 'Early Steps',
     color: 'from-amber-500 to-orange-600',
     href: '/collections/kindergarten',
-    points: ['Easy-Strap Velcro', 'Lightweight Under 250g', 'Drop-Proof Bottles'],
-    startingPrice: '₹399',
+    points: ['Easy-Strap Velcro', 'Lightweight Under 250g', 'Soft Padded Collar'],
+    startingPrice: '₹359',
     display_order: 1,
     is_active: true,
   },
@@ -2855,12 +2899,12 @@ export const DEFAULT_SCHOOL_LEVELS: SchoolLevelItem[] = [
     id: 'middle-wing',
     title: 'Middle Wing',
     subtitle: 'Classes 1 to 8 (Ages 6-13)',
-    description: 'Heavy-duty footwear built to withstand playground games, rigorous daily wear, sports periods, and heavy books.',
+    description: 'Heavy-duty school footwear built to withstand playground games, rigorous daily wear, and sports periods.',
     badge: 'Core School Years',
     color: 'from-blue-600 to-navy-900',
     href: '/collections/middle-wing',
-    points: ['Anti-Skid Traction', 'Multi-Pocket Backpacks', 'Math Geometry Kits'],
-    startingPrice: '₹499',
+    points: ['Anti-Skid Traction', 'Scuff-Resistant Upper', 'All-Day Arch Support'],
+    startingPrice: '₹399',
     display_order: 2,
     is_active: true,
   },
@@ -2868,12 +2912,12 @@ export const DEFAULT_SCHOOL_LEVELS: SchoolLevelItem[] = [
     id: 'senior-wing',
     title: 'Senior Wing',
     subtitle: 'Classes 9 to 12 (Ages 14-18)',
-    description: 'Sophisticated formal oxfords, ballerinas, high-rebound sports trainers, and 35L laptop & textbook backpacks.',
+    description: 'Formal school shoes, breathable socks shoes, and high-rebound PT trainers for senior students.',
     badge: 'Senior & Boards',
     color: 'from-emerald-600 to-teal-900',
     href: '/collections/senior-wing',
-    points: ['Assembly Polished Finish', 'Spine-Relief Back Padding', 'Athletic Court Traction'],
-    startingPrice: '₹599',
+    points: ['Assembly Polished Finish', 'Cushioned EVA Footbed', 'Athletic Court Traction'],
+    startingPrice: '₹429',
     display_order: 3,
     is_active: true,
   },
@@ -2984,7 +3028,7 @@ export interface FeaturedSpotlightConfig {
 }
 
 const DEFAULT_FEATURED_SPOTLIGHT: FeaturedSpotlightConfig = {
-  productSlug: 'mens-daily-wear-sandals-wgp53410-tan',
+  productSlug: 'school-shoes-black-dlx',
   badge: 'Trending Product Spotlight',
   subtitle: 'Scroll images on left • Sticky order details on right',
 };
@@ -3043,34 +3087,33 @@ export interface BannerShowcaseSection {
 
 export const DEFAULT_BANNER_SHOWCASE_SECTIONS: BannerShowcaseSection[] = [
   {
-    id: 'bounceez',
-    title: 'BOUNCEEZ - A Perfect Cushion For Your Foot',
-    bannerDesktop: '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg',
-    bannerMobile: '/cdn/shop/files/Bounceez-Mobile-Banner-landscape_a1472114-8617-4595-ad17-ba9ae43b7635.v_1772773044_width_1000.jpg',
-    bannerAlt: 'Bounceez - A Perfect Cushion For Your Foot',
-    bannerLink: '/collections/walkaroo-bounceez',
+    id: 'fb-1',
+    title: 'Classroom & Everyday School Shoes',
+    bannerDesktop: '/images/banners/fb1-desktop.jpg',
+    bannerMobile: '/images/banners/fb1-mobile.jpg',
+    bannerAlt: 'Classroom & Everyday School Shoes',
+    bannerLink: '/collections/school-shoes',
     productIds: [
-      'wgp53283-tan',
-      'wgr53350-olive',
-      'wgp53283-black',
-      'wgr53512-olive',
-      'wgp53410-tan',
-      'wge53354-black',
-      'w1030-black',
-      'wv502-black',
+      'school-shoes-black-dlx',
+      'school-shoes-white-dlx',
+      'black-socks-shoes',
     ],
-    gridRows: 2,
+    gridRows: 1,
     display_order: 1,
     is_active: true,
   },
   {
-    id: 'bloomsy',
-    title: 'Bloom-Ready Every Day - Walkaroo Bloomsy Collection',
-    bannerDesktop: '/cdn/shop/files/Bloomsy-Web-Banner_47afcd51-e579-4b9f-a174-6a95c1fa1213.v_1781954684_width_5760.jpg',
-    bannerMobile: '/cdn/shop/files/Bloomsy-Mobile-Banner-landscape_75038556-3611-48b3-8b03-a433059825ee.v_1781954947_width_1000.jpg',
-    bannerAlt: 'Bloom-Ready Every Day - Walkaroo Bloomsy Collection',
-    bannerLink: '/collections/bloomsy-collection',
-    productIds: ['wle74035-mauve', 'wlr74019-green', 'wlr74019-plum', 'wle74035-black'],
+    id: 'fb-2',
+    title: 'Step Into Every School Morning',
+    bannerDesktop: '/images/banners/fb2-desktop.jpg',
+    bannerMobile: '/images/banners/fb2-mobile.jpg',
+    bannerAlt: 'Step Into Every School Morning',
+    bannerLink: '/collections/school-shoes',
+    productIds: [
+      'black-socks-shoes',
+      'school-shoes-black-dlx',
+      'school-shoes-white-dlx',
+    ],
     gridRows: 1,
     display_order: 2,
     is_active: true,
@@ -3121,11 +3164,11 @@ export async function createBannerShowcaseSection(sec: Partial<BannerShowcaseSec
   const newSec: BannerShowcaseSection = {
     id: sec.id || `showcase-${Date.now()}`,
     title: sec.title || 'Promotional Banner Showcase',
-    bannerDesktop: sec.bannerDesktop || '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg',
-    bannerMobile: sec.bannerMobile || sec.bannerDesktop || '/cdn/shop/files/Bounceez-Mobile-Banner-landscape_a1472114-8617-4595-ad17-ba9ae43b7635.v_1772773044_width_1000.jpg',
-    bannerAlt: sec.bannerAlt || sec.title || 'Walkaroo Collection Banner',
-    bannerLink: sec.bannerLink || '/collections/walkaroo-bounceez',
-    productIds: sec.productIds && sec.productIds.length > 0 ? sec.productIds : ['wgp53283-tan', 'wgr53350-olive', 'wgp53283-black', 'wgr53512-olive'],
+    bannerDesktop: sec.bannerDesktop || '/images/banners/fb1-desktop.jpg',
+    bannerMobile: sec.bannerMobile || sec.bannerDesktop || '/images/banners/fb1-mobile.jpg',
+    bannerAlt: sec.bannerAlt || sec.title || 'KOSKOOL Collection Banner',
+    bannerLink: sec.bannerLink || '/collections/school-shoes',
+    productIds: sec.productIds && sec.productIds.length > 0 ? sec.productIds : ['school-shoes-black-dlx', 'school-shoes-white-dlx', 'black-socks-shoes'],
     gridRows: (sec.gridRows === 1 || sec.gridRows === 2) ? sec.gridRows : 2,
     display_order: sec.display_order || (items.length + 1),
     is_active: sec.is_active !== undefined ? sec.is_active : true,
@@ -3651,4 +3694,49 @@ export async function deleteReview(reviewId: string): Promise<{ success: boolean
   broadcastDataChange('reviews');
   return { success: true };
 }
+
+// ==========================================
+// SAVED PRODUCT COLORS PALETTE
+// ==========================================
+const LOCAL_STORAGE_SAVED_COLORS_KEY = 'koskool_saved_colors_v1';
+
+export async function getSavedColors(): Promise<SavedColor[]> {
+  try {
+    const { data: settingData, error: settingError } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'saved_colors')
+      .maybeSingle();
+
+    if (!settingError && settingData?.value && Array.isArray(settingData.value) && settingData.value.length > 0) {
+      const colors = settingData.value as SavedColor[];
+      registerCustomColors(colors);
+      setCache(LOCAL_STORAGE_SAVED_COLORS_KEY, colors);
+      return colors;
+    }
+  } catch (err) {
+    console.warn('getSavedColors Supabase fallback:', err);
+  }
+
+  const cached = getCache<SavedColor[]>(LOCAL_STORAGE_SAVED_COLORS_KEY, DEFAULT_SAVED_COLORS);
+  registerCustomColors(cached);
+  return cached;
+}
+
+export async function saveSavedColors(colors: SavedColor[]): Promise<{ success: boolean }> {
+  registerCustomColors(colors);
+  try {
+    await supabase.from('app_settings').upsert(
+      { key: 'saved_colors', value: colors, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  } catch (err) {
+    console.warn('saveSavedColors Supabase app_settings error:', err);
+  }
+
+  setCache(LOCAL_STORAGE_SAVED_COLORS_KEY, colors);
+  broadcastDataChange('saved_colors');
+  return { success: true };
+}
+
 

@@ -605,7 +605,7 @@ function AccountContent() {
                     <div className="space-y-1">
                       <h3 className="text-base font-black text-navy-950">No orders placed yet</h3>
                       <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                        Explore uniform footwear, bags, and student accessories with direct delivery from Bawana factory.
+                        Explore uniform school footwear for school-going kids with direct delivery from Bawana factory.
                       </p>
                     </div>
                     <Link
@@ -675,7 +675,7 @@ function AccountContent() {
                             <div key={idx} className="flex items-center gap-3 p-2 bg-gray-50 rounded-2xl border border-gray-100">
                               <div className="w-12 h-12 bg-white rounded-xl relative overflow-hidden border border-gray-200 shrink-0">
                                 <Image
-                                  src={it.image || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                                  src={it.image || '/images/products/school-shoes-black-dlx.jpg'}
                                   alt={it.name}
                                   fill
                                   className="object-contain p-1"
@@ -1304,7 +1304,7 @@ function AccountContent() {
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 bg-gray-50 rounded-xl relative overflow-hidden border border-gray-100 shrink-0">
                         <Image
-                          src={it.image || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                          src={it.image || '/images/products/school-shoes-black-dlx.jpg'}
                           alt={it.name}
                           fill
                           className="object-contain p-1"

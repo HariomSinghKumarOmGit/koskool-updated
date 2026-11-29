@@ -106,7 +106,7 @@ export default function CollectionPage() {
 
   const displayTitle = dynamicCategory?.title || collectionInfo.title;
   const displaySubtitle = dynamicCategory?.subtitle || collectionInfo.subtitle;
-  const displayBadge = dynamicCategory?.badge || 'Official Walkaroo & KOSKOOL';
+  const displayBadge = dynamicCategory?.badge || 'Official KOSKOOL';
 
   return (
     <CategoryTemplate

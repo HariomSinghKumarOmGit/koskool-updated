@@ -1,7 +1,7 @@
 /**
  * smartLoader.ts
  * ─────────────────────────────────────────────────────────────
- * Intelligent lazy-loading / unloading system for walkaroo.in
+ * Lazy-loading / unloading system for KOSKOOL
  *
  * Strategy:
  *  • Tracks the current "context" (page type + visible section) so that

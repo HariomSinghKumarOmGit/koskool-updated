@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useState, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { CheckCircle2, AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
@@ -9,14 +9,42 @@ import Link from 'next/link';
 function CallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const hasRunRef = useRef(false);
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>('verifying');
   const [message, setMessage] = useState('Verifying your email address with Supabase Auth...');
 
   useEffect(() => {
+    if (hasRunRef.current) return;
+    hasRunRef.current = true;
+
     let isSubscribed = true;
 
     async function handleAuthVerification() {
       try {
+        // Check if Supabase returned an error in query params or hash
+        const urlError = searchParams.get('error_description') || searchParams.get('error');
+        if (urlError) {
+          if (isSubscribed) {
+            setStatus('error');
+            setMessage(urlError);
+          }
+          return;
+        }
+
+        // Handle OTP token_hash verification if present
+        const tokenHash = searchParams.get('token_hash');
+        const type = searchParams.get('type') as 'signup' | 'email' | 'recovery' | 'invite' | null;
+        if (tokenHash && type) {
+          const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+          if (error) {
+            if (isSubscribed) {
+              setStatus('error');
+              setMessage(error.message || 'Failed to verify email link.');
+            }
+            return;
+          }
+        }
+
         // Exchange code if PKCE code is in searchParams
         const code = searchParams.get('code');
         if (code) {
@@ -58,22 +86,26 @@ function CallbackContent() {
             // ignore
           }
 
+          // Sign out any auto-created session so the user logs in explicitly on the login page
+          try {
+            await supabase.auth.signOut();
+            localStorage.removeItem('koskool_auth_user');
+            document.cookie = 'koskool_role=; path=/; max-age=0; SameSite=Lax';
+          } catch {
+            // ignore
+          }
+
           if (isSubscribed) {
             setStatus('success');
-            setMessage('Your email address has been verified successfully!');
-            // Auto-redirect to account dashboard
-            setTimeout(() => {
-              router.replace('/account');
-            }, 2500);
+            setMessage('Your email address has been verified successfully! Redirecting to login...');
+            router.replace('/login?verified=1');
           }
         } else {
           // If no session but no error, verification link might have confirmed in background
           if (isSubscribed) {
             setStatus('success');
             setMessage('Your email verification link was processed. Please sign in to continue.');
-            setTimeout(() => {
-              router.replace('/account/login');
-            }, 3000);
+            router.replace('/login?verified=1');
           }
         }
       } catch (err: any) {
@@ -114,12 +146,12 @@ function CallbackContent() {
               <h1 className="text-2xl font-black text-navy-950">Account Activated!</h1>
               <p className="text-xs text-gray-600 leading-relaxed pt-1">{message}</p>
             </div>
-            <p className="text-[11px] text-gray-400">Redirecting to your account dashboard...</p>
+            <p className="text-[11px] text-gray-400">Redirecting to the login page...</p>
             <Link
-              href="/account"
+              href="/login?verified=1"
               className="inline-flex items-center justify-center gap-2 w-full py-3 px-6 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs transition shadow"
             >
-              <span>Go to My Account</span>
+              <span>Go to Login</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -139,7 +171,7 @@ function CallbackContent() {
             </div>
             <div className="pt-2 space-y-2">
               <Link
-                href="/account/login"
+                href="/login"
                 className="inline-flex items-center justify-center gap-2 w-full py-3 px-6 rounded-xl bg-navy-950 hover:bg-navy-900 text-white font-bold text-xs transition"
               >
                 <span>Return to Login</span>

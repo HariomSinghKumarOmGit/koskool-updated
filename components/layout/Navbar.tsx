@@ -113,7 +113,7 @@ export default function Navbar() {
                       )}
                     </Link>
 
-                    {/* Anchored Dropdown for non-mega menus (e.g. BAGS) */}
+                    {/* Anchored Dropdown for non-mega menus */}
                     {!item.isMega && hasColumns && isOpen && (
                       <div
                         className="absolute top-full left-1/2 -translate-x-1/2 w-80 bg-white rounded-b-2xl shadow-2xl border border-gray-100 p-6 z-50 animate-fadeIn"
@@ -218,7 +218,7 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Desktop Mega Menus (Full Width for BOYS, GIRLS, ACCESSORIES) */}
+        {/* Desktop Mega Menus (Full Width for BOYS, GIRLS) */}
         {MAIN_NAVIGATION.map((item) => {
           if (activeMega === item.title && item.isMega && item.columns) {
             return (

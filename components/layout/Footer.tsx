@@ -30,7 +30,7 @@ export default function Footer() {
     <footer className="bg-navy-950 text-gray-300 pt-16 pb-12 border-t border-navy-900 w-full max-w-full overflow-hidden">
       {/* Main Footer Links */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-8">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8">
           {/* Column 1: Brand Info */}
           <div className="col-span-2 space-y-4">
             <Link href="/" className="inline-block group">
@@ -46,7 +46,7 @@ export default function Footer() {
               </span>
             </Link>
             <p className="text-xs text-gray-400 leading-relaxed pr-4">
-              KOSKOOL is India’s dedicated brand for durable, comfortable school footwear and everyday student accessories. Engineered to support children from kindergarten steps through high school milestones.
+              KOSKOOL is India’s dedicated brand for durable, comfortable school footwear for school-going kids. Engineered to support children from kindergarten steps through high school milestones.
             </p>
 
             <div className="space-y-2 pt-2 text-xs">
@@ -147,41 +147,7 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Column 4: ACCESSORIES & BAGS */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider border-b border-navy-800 pb-2">
-              ACCESSORIES &amp; BAGS
-            </h4>
-            <ul className="space-y-2 text-xs">
-              <li>
-                <Link href="/collections/boys-accessories" className="hover:text-white transition">
-                  Boys Accessories
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/girls-accessories" className="hover:text-white transition">
-                  Girls Accessories
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/kids-accessories" className="hover:text-white transition">
-                  Kids Accessories
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/school-backpacks" className="hover:text-white transition">
-                  School Backpacks
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/multi-compartment-bags" className="hover:text-white transition">
-                  Multi-Compartment Bags
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Column 5: SCHOOL COLLECTIONS & SUPPORT */}
+          {/* Column 4: CUSTOMER SUPPORT */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-white uppercase tracking-wider border-b border-navy-800 pb-2">
               CUSTOMER SUPPORT

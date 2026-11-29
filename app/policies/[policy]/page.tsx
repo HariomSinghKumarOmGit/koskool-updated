@@ -17,7 +17,7 @@ export default function PolicyPage() {
       content: (
         <div className="space-y-4 text-xs text-gray-700 leading-relaxed">
           <p>
-            At <strong>KOSKOOL</strong>, every pair of school shoes, backpack, and student accessory is dispatched directly from our manufacturing hub in <strong>Sector 2, Bawana Industrial Area, Delhi</strong>.
+            At <strong>KOSKOOL</strong>, every pair of school shoes is dispatched directly from our manufacturing hub in <strong>Sector 2, Bawana Industrial Area, Delhi</strong>.
           </p>
           <h4 className="font-bold text-sm text-navy-950 pt-2">Delivery Timelines</h4>
           <ul className="list-disc pl-5 space-y-1">
@@ -85,7 +85,7 @@ export default function PolicyPage() {
     },
     faqs: {
       title: 'Frequently Asked Questions (FAQs)',
-      subtitle: 'Common questions from parents about school shoes and accessories.',
+      subtitle: 'Common questions from parents about school shoes for kids.',
       icon: HelpCircle,
       content: (
         <div className="space-y-4 text-xs text-gray-700 leading-relaxed">

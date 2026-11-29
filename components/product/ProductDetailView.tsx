@@ -4,12 +4,13 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Product, PRODUCTS } from '@/data/products';
+import { Product, PRODUCTS, getProductPriceForSize } from '@/data/products';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import ProductCard from '@/components/product/ProductCard';
 import ProductReviewsSection from '@/components/product/ProductReviewsSection';
 import { getColorStyle } from '@/data/colors';
+import { getSavedColors } from '@/services/api';
 import {
   Star,
   Ruler,
@@ -35,7 +36,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
   const { user, openAuthModal } = useAuth();
 
   // Find featured or requested product
-  const defaultProduct = PRODUCTS.find((p) => p.slug === 'mens-daily-wear-sandals-wgp53410-tan') || PRODUCTS[0];
+  const defaultProduct = PRODUCTS.find((p) => p.slug === 'school-shoes-black-dlx') || PRODUCTS[0];
   const product = initialProduct || defaultProduct;
 
   const [liveStats, setLiveStats] = useState<{ rating: number; reviewCount: number } | null>(null);
@@ -100,6 +101,11 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
   const [heroImageLoading, setHeroImageLoading] = useState(true);
   const [loadedDesktopImages, setLoadedDesktopImages] = useState<Record<number, boolean>>({});
   const [loadedThumbnails, setLoadedThumbnails] = useState<Record<number, boolean>>({});
+  const [, setColorsLoadedTick] = useState(0);
+
+  React.useEffect(() => {
+    getSavedColors().then(() => setColorsLoadedTick((t) => t + 1)).catch(() => {});
+  }, []);
 
   React.useEffect(() => {
     setHeroImageLoading(true);
@@ -159,7 +165,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
 
   // Color variants setup: use product variants, colours, or primaryColour without hardcoded fallbacks
   const colorVariants = React.useMemo(() => {
-    const list: { name: string; image?: string }[] = [];
+    const list: { name: string; image?: string; hex?: string; slug?: string }[] = [];
     const seen = new Set<string>();
 
     if (product.colorVariants && product.colorVariants.length > 0) {
@@ -195,14 +201,20 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
     return list;
   }, [product]);
 
+  const orderedColorVariants = React.useMemo(() => {
+    const activeKey = (selectedColour || product.primaryColour || '').trim().toLowerCase();
+    if (!activeKey) return colorVariants;
+    const idx = colorVariants.findIndex((v) => v.name.trim().toLowerCase() === activeKey);
+    if (idx <= 0) return colorVariants;
+    return [colorVariants[idx], ...colorVariants.slice(0, idx), ...colorVariants.slice(idx + 1)];
+  }, [colorVariants, selectedColour, product.primaryColour]);
+
   // Images for current selection
   const galleryImages = product.images.length > 0 ? product.images : [
-    '/cdn/shop/files/WGP53410-TAN-GENTS_7608173e-b30c-4214-ad1d-02182418d1a2.v_1786511338_width_1600.jpg',
-    '/cdn/shop/files/2_jpg_aa2d262c-cae2-4472-9629-a19d0d14dafa.v_1786511338_width_1600.jpg',
-    '/cdn/shop/files/3_jpg_f0a2d306-79d9-48b3-8474-fd7f5b3b2e9b.v_1786511338_width_1600.jpg',
-    '/cdn/shop/files/4_jpg_6888c3dd-6316-46eb-8bf8-bf550a997916.v_1786511338_width_1600.jpg',
-    '/cdn/shop/files/5_jpg_e833f12d-4312-4d71-a966-a93cedf1f630.v_1786511338_width_1600.jpg',
+    '/images/products/school-shoes-black-dlx.jpg',
   ];
+
+  const activePrice = getProductPriceForSize(product, selectedSize);
 
   const recommendedProducts = PRODUCTS.filter(
     (p) => p.id !== product.id && (p.gender === product.gender || p.productType === product.productType)
@@ -255,7 +267,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                   className={`object-contain p-3 transition-opacity duration-300 ${heroImageLoading ? 'opacity-0' : 'opacity-100'}`}
                   onLoad={() => setHeroImageLoading(false)}
                 />
-                {product.discountPercent && (
+                {(product.discountPercent ?? 0) > 0 && (
                   <span className="absolute top-3 left-3 z-20 bg-[#e86b62] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md shadow">
                     {product.discountPercent}% OFF
                   </span>
@@ -389,14 +401,14 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 <div className="flex items-baseline font-black text-gray-950">
                   <span className="text-xl sm:text-2xl font-bold mr-0.5 leading-none">₹</span>
                   <span className="text-3xl sm:text-4xl tracking-tight leading-none">
-                    {Math.floor(product.price) === product.price
-                      ? product.price.toLocaleString('en-IN')
-                      : product.price.toFixed(2)}
+                    {Math.floor(activePrice) === activePrice
+                      ? activePrice.toLocaleString('en-IN')
+                      : activePrice.toFixed(2)}
                   </span>
                 </div>
 
-                {/* Strikethrough / Crossed-out Original Price as shown in Image 3 */}
-                {product.originalPrice && product.originalPrice > product.price && (
+                {/* Strikethrough / Crossed-out Original Price */}
+                {product.originalPrice && product.originalPrice > activePrice && (
                   <span className="text-lg sm:text-xl text-gray-500 line-through font-semibold decoration-gray-600 decoration-[1.5px]">
                     ₹{Math.floor(product.originalPrice) === product.originalPrice
                       ? product.originalPrice.toLocaleString('en-IN')
@@ -405,9 +417,9 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 )}
 
                 {/* Discount Percentage Badge */}
-                {(product.discountPercent || (product.originalPrice && product.originalPrice > product.price)) && (
+                {(product.discountPercent || (product.originalPrice && product.originalPrice > activePrice)) && (
                   <span className="text-xs font-black text-brand-600 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-md uppercase">
-                    {product.discountPercent || Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)}% OFF
+                    {product.discountPercent || Math.round(((product.originalPrice - activePrice) / product.originalPrice) * 100)}% OFF
                   </span>
                 )}
 
@@ -455,30 +467,36 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
             </div>
 
             {/* 4. Colour Swatches */}
-            {colorVariants.length > 0 && (
+            {orderedColorVariants.length > 0 && (
               <div className="space-y-2 pt-1">
                 <div className="text-xs text-gray-900 font-medium">
                   Colour: <span className="font-semibold text-gray-950">{selectedColour}</span>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  {colorVariants.map((variant) => {
-                    const isSelected = selectedColour.toLowerCase() === variant.name.toLowerCase();
+                  {orderedColorVariants.map((variant) => {
+                    const isSelected = selectedColour.trim().toLowerCase() === variant.name.trim().toLowerCase();
                     return (
                       <button
                         key={variant.name}
                         type="button"
-                        onClick={() => setSelectedColour(variant.name)}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                        onClick={() => {
+                          if (variant.slug && variant.slug !== product.slug) {
+                            router.push(`/products/${variant.slug}`);
+                          } else {
+                            setSelectedColour(variant.name);
+                          }
+                        }}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all duration-300 cursor-pointer ${
                           isSelected
-                            ? 'border-black bg-gray-50 font-bold shadow-sm ring-1 ring-black/10'
-                            : 'border-gray-200 bg-white hover:border-gray-400 text-gray-700'
+                            ? 'border-red-600 bg-red-50/40 font-bold text-gray-950 shadow-sm ring-1 ring-red-600/20'
+                            : 'border-gray-200 bg-white hover:border-gray-400 text-gray-700 font-medium'
                         }`}
                         aria-label={`Select colour ${variant.name}`}
                         title={variant.name}
                       >
                         <span
                           className="w-3.5 h-3.5 rounded-full border border-black/10 inline-block shrink-0 shadow-xs"
-                          style={getColorStyle(variant.name)}
+                          style={getColorStyle(variant.name, variant.hex)}
                         />
                         <span>{variant.name}</span>
                       </button>
@@ -646,7 +664,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
 
                 {/* WhatsApp */}
                 <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`Check out ${product.name} on Walkaroo: ` + currentUrl)}`}
+                  href={`https://wa.me/?text=${encodeURIComponent(`Check out ${product.name} on KOSKOOL: ` + currentUrl)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-gray-600 hover:text-emerald-600 transition"
@@ -727,7 +745,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
           <div className="fixed inset-0 bg-navy-950/70 backdrop-blur-sm" onClick={() => setShowSizeModal(false)} />
           <div className="relative w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl z-10 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h3 className="text-lg font-bold text-navy-950">Walkaroo Urbanoz Size Chart</h3>
+              <h3 className="text-lg font-bold text-navy-950">KOSKOOL Size Chart</h3>
               <button
                 onClick={() => setShowSizeModal(false)}
                 className="text-gray-400 hover:text-gray-700 text-sm font-bold"

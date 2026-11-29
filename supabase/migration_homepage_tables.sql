@@ -37,7 +37,7 @@ VALUES
   ('popular_bags',        'Popular School Bags',           'Heavy-duty & ergonomic spinal support backpack carousel',                 'Backpacks',        5,  true),
   ('popular_picks',       'Popular School Picks',          'Interactive tabs (All, Boys, Girls, Bags) with product cards',            'Trending',         6,  true),
   ('featured_spotlight',  'Trending Spotlight Product',    'Full sticky product detail view with multi-image gallery & sizing',       'Spotlight',        7,  true),
-  ('banner_showcase',     'Collection Banners & Grid',     'Walkaroo Bounceez & Bloomsy featured collection cards',                  'Banners',          8,  true),
+  ('banner_showcase',     'Collection Banners & Grid',     'KOSKOOL featured collection cards',                                       'Banners',          8,  true),
   ('trust_reviews',       'School Trust & Reviews',        'Parent testimonials, verified school partner badges & metrics',           'Social Proof',     9,  true),
   ('marquee',             'Announcement Ticker',           'Running school trust ticker & seasonal notices',                          'Ticker',           10, true)
 ON CONFLICT (section_id) DO NOTHING;
@@ -135,7 +135,7 @@ CREATE POLICY "Public write app_settings" ON public.app_settings FOR ALL USING (
 INSERT INTO public.app_settings (key, value)
 VALUES (
   'featured_spotlight',
-  '{"productSlug": "mens-daily-wear-sandals-wgp53410-tan", "badge": "Trending Product Spotlight", "subtitle": "Scroll images on left • Sticky order details on right"}'
+  '{"productSlug": "school-shoes-black-dlx", "badge": "Trending Product Spotlight", "subtitle": "Scroll images on left • Sticky order details on right"}'
 )
 ON CONFLICT (key) DO NOTHING;
 
@@ -176,5 +176,5 @@ VALUES
   ('1', 'KOSKOOL OFFICIAL 2026', 'Every Step Begins with KOSKOOL.', 'Discover school-ready footwear and everyday essentials for every stage of their school journey.', '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg', '/cdn/shop/files/School-Mobile-Banner_fbefffb6-4e80-496e-83b5-bf4a835d0fad.v_1767783342_width_1000.jpg', 'Shop Boys', '/collections/boys', 'Shop Girls', '/collections/girls', 'Explore Accessories', '/collections/accessories', 1, true),
   ('2', 'PT & SPORTS UNIFORM', 'Built for High-Speed Drills & PT Days.', 'Non-marking white sports soles with honeycomb shock-absorption for all sports grounds.', '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg', '/cdn/shop/files/Sports-Shoe-Mobile-Web-Banner_69c9e92b-1fbd-4f10-b3ec-b73554dfe45c.v_1778128140_width_1000.jpg', 'Boys'' Sports', '/collections/boys-sports-shoes-middle-wing', 'Girls'' Sports', '/collections/girls-sports-shoes-middle-wing', 'Explore Bags', '/collections/bags', 2, true),
   ('3', 'KINDERGARTEN SPECIAL', 'Tiny Steps, Sturdy Foundations.', 'Easy-strap velcro shoes and lightweight bags engineered for nursery & junior students.', '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg', '/cdn/shop/files/Kids-Mobile-Banner.v_1768369268_width_1000.jpg', 'Kindergarten Footwear', '/collections/kindergarten', 'Kids Accessories', '/collections/kids-accessories', 'Junior Bags', '/collections/kids-school-bags', 3, true),
-  ('4', 'BOUNCEEZ ERGONOMIC SOLE', 'All-Day Playground Rebound Support.', 'High cushioning shock absorption for daily assembly standing and sports breaks.', '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg', '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg', 'Explore Bounceez', '/collections/school-shoes', 'Middle Wing', '/collections/middle-wing', '', '', 4, true)
+  ('4', 'KOSKOOL ERGONOMIC SOLE', 'All-Day Playground Rebound Support.', 'High cushioning shock absorption for daily assembly standing and sports breaks.', '/images/banners/fb1-desktop.jpg', '/images/banners/fb1-mobile.jpg', 'Explore Collection', '/collections/school-shoes', 'Middle Wing', '/collections/middle-wing', '', '', 4, true)
 ON CONFLICT (slide_id) DO NOTHING;

@@ -334,7 +334,7 @@ export default function AdminDashboardPage() {
                 <div key={p.id} className="py-3 flex items-center gap-3">
                   <div className="w-12 h-12 bg-gray-50 rounded-xl relative overflow-hidden border border-gray-100 shrink-0">
                     <Image
-                      src={p.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                      src={p.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                       alt={p.name}
                       fill
                       className="object-contain p-1"

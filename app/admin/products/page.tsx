@@ -37,6 +37,8 @@ import {
   Percent,
   MessageSquare,
   ExternalLink,
+  Link2,
+  ChevronDown,
 } from 'lucide-react';
 import {
   getProducts,
@@ -51,18 +53,17 @@ import {
   getProductReviews,
   deleteReview,
   ProductReview,
+  getSavedColors,
+  saveSavedColors,
 } from '@/services/api';
 import { Product, ColorVariant } from '@/data/products';
+import { SavedColor, DEFAULT_SAVED_COLORS, getColorHex, getColorStyle } from '@/data/colors';
 import { uploadToStorage } from '@/lib/supabase';
 
 const FALLBACK_CATEGORIES = [
   { slug: 'school-shoes', name: 'School Shoes' },
   { slug: 'sports-shoes', name: 'Sports & PT Shoes' },
   { slug: 'fabric-shoes', name: 'Canvas & Fabric Shoes' },
-  { slug: 'bags', name: 'School Bags' },
-  { slug: 'accessories', name: 'Accessories' },
-  { slug: 'sandals', name: 'Sandals' },
-  { slug: 'daily-wear', name: 'Daily Wear' },
 ];
 
 export default function AdminProductsPage() {
@@ -91,6 +92,16 @@ export default function AdminProductsPage() {
   const [activeModalTab, setActiveModalTab] = useState<'basic' | 'colors' | 'reviews' | 'content' | 'sizes'>('basic');
   const [customSizeInput, setCustomSizeInput] = useState('');
 
+  // Saved Colors Palette State
+  const [savedColors, setSavedColors] = useState<SavedColor[]>(DEFAULT_SAVED_COLORS);
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorHex, setNewColorHex] = useState('#111827');
+
+  // Linked Hosted Product Picker State for Color Variants
+  const [allHostedProducts, setAllHostedProducts] = useState<Product[]>([]);
+  const [openProductPickerIdx, setOpenProductPickerIdx] = useState<number | null>(null);
+  const [productPickerSearch, setProductPickerSearch] = useState('');
+
   // Form State
   const [formData, setFormData] = useState<any>({
     name: '',
@@ -103,6 +114,7 @@ export default function AdminProductsPage() {
     schoolLevel: ['middle-wing'],
     productType: 'school-shoes',
     sizes: ['1', '2', '3', '4', '5'],
+    sizePrices: {} as Record<string, number>,
     colours: ['Black'],
     primaryColour: 'Black',
     colorVariants: [],
@@ -219,6 +231,32 @@ export default function AdminProductsPage() {
     };
   }, []);
 
+  // Load Saved Colors Palette
+  useEffect(() => {
+    const loadColors = () => {
+      getSavedColors().then((cols) => {
+        if (cols && cols.length > 0) setSavedColors(cols);
+      });
+    };
+    loadColors();
+
+    window.addEventListener('koskool_saved_colors_updated', loadColors);
+    window.addEventListener('koskool_data_updated', loadColors);
+    return () => {
+      window.removeEventListener('koskool_saved_colors_updated', loadColors);
+      window.removeEventListener('koskool_data_updated', loadColors);
+    };
+  }, []);
+
+  // Load all hosted products for the Color -> Product linker
+  useEffect(() => {
+    getProducts({ limit: 500 })
+      .then((res) => {
+        if (res?.products) setAllHostedProducts(res.products);
+      })
+      .catch(() => {});
+  }, [products]);
+
   // Load and listen for Homepage Showcase Product IDs
   useEffect(() => {
     const loadHomeIds = async () => {
@@ -319,6 +357,7 @@ export default function AdminProductsPage() {
       schoolLevel: ['middle-wing'],
       productType: 'school-shoes',
       sizes: ['1', '2', '3', '4', '5'],
+      sizePrices: {},
       colours: ['Black'],
       primaryColour: 'Black',
       colorVariants: [],
@@ -328,7 +367,7 @@ export default function AdminProductsPage() {
       additionalInfo: '',
       shippingInfo: '',
       features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
-      images: ['/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'],
+      images: ['/images/products/school-shoes-black-dlx.jpg'],
       description: 'Specially engineered for school uniform daily compliance and playground stamina.',
       material: 'School Grade PU + Durable Non-Marking Rubber Outsole',
       closureType: 'Velcro Hook-and-Loop',
@@ -376,6 +415,7 @@ export default function AdminProductsPage() {
       schoolLevel: p.schoolLevel || [],
       productType: p.productType || 'school-shoes',
       sizes: p.sizes || [],
+      sizePrices: p.sizePrices ? { ...p.sizePrices } : {},
       colours: p.colours && p.colours.length > 0 ? p.colours : [p.primaryColour || 'Black'],
       primaryColour: p.primaryColour || 'Black',
       colorVariants: initialVariants,
@@ -403,12 +443,12 @@ export default function AdminProductsPage() {
       ...prev,
       colorVariants: [
         ...(prev.colorVariants || []),
-        { name: '', image: prev.images?.[0] || '' },
+        { name: '', hex: '#111827', image: prev.images?.[0] || '' },
       ],
     }));
   };
 
-  const handleUpdateColorVariant = (index: number, field: 'name' | 'image', value: string) => {
+  const handleUpdateColorVariant = (index: number, field: 'name' | 'image' | 'hex', value: string) => {
     setFormData((prev: any) => {
       const nextVariants = [...(prev.colorVariants || [])];
       nextVariants[index] = { ...nextVariants[index], [field]: value };
@@ -424,10 +464,137 @@ export default function AdminProductsPage() {
   };
 
   const handleRemoveColorVariant = (index: number) => {
-    setFormData((prev: any) => ({
-      ...prev,
-      colorVariants: (prev.colorVariants || []).filter((_: any, idx: number) => idx !== index),
-    }));
+    setFormData((prev: any) => {
+      const removed = (prev.colorVariants || [])[index];
+      const nextVariants = (prev.colorVariants || []).filter((_: any, idx: number) => idx !== index);
+      const removedKey = removed?.name?.trim().toLowerCase();
+      const nextColours = removedKey
+        ? (prev.colours || []).filter((c: string) => c.trim().toLowerCase() !== removedKey)
+        : prev.colours || [];
+      return {
+        ...prev,
+        colorVariants: nextVariants,
+        colours: nextColours,
+      };
+    });
+  };
+
+  const handleToggleProductColor = (color: SavedColor) => {
+    const key = color.name.trim().toLowerCase();
+    setFormData((prev: any) => {
+      const currentColours: string[] = prev.colours || [];
+      const currentVariants: ColorVariant[] = prev.colorVariants || [];
+      const existsInColours = currentColours.some((c) => c.trim().toLowerCase() === key);
+      const existsInVariants = currentVariants.some((v) => v.name.trim().toLowerCase() === key);
+
+      if (existsInColours || existsInVariants) {
+        const nextColours = currentColours.filter((c) => c.trim().toLowerCase() !== key);
+        const nextVariants = currentVariants.filter((v) => v.name.trim().toLowerCase() !== key);
+        let nextPrimary = prev.primaryColour;
+        if (nextPrimary && nextPrimary.trim().toLowerCase() === key) {
+          nextPrimary = nextColours[0] || nextVariants[0]?.name || '';
+        }
+        return {
+          ...prev,
+          colours: nextColours,
+          colorVariants: nextVariants,
+          primaryColour: nextPrimary,
+        };
+      }
+
+      const nextColours = [...currentColours, color.name];
+      const nextVariants = [
+        ...currentVariants,
+        {
+          name: color.name,
+          hex: color.hex,
+          image: prev.images?.[0] || '',
+        },
+      ];
+      const nextPrimary = !prev.primaryColour || currentColours.length === 0 ? color.name : prev.primaryColour;
+      return {
+        ...prev,
+        colours: nextColours,
+        colorVariants: nextVariants,
+        primaryColour: nextPrimary,
+      };
+    });
+  };
+
+  const handleAddAndSaveNewColor = async () => {
+    const trimmed = newColorName.trim();
+    if (!trimmed) return;
+    const newEntry: SavedColor = { name: trimmed, hex: newColorHex };
+    const key = trimmed.toLowerCase();
+
+    // Update global saved colors palette for all upcoming products
+    const existingIdx = savedColors.findIndex((c) => c.name.trim().toLowerCase() === key);
+    const nextSaved =
+      existingIdx >= 0
+        ? savedColors.map((c, idx) => (idx === existingIdx ? newEntry : c))
+        : [...savedColors, newEntry];
+
+    setSavedColors(nextSaved);
+    await saveSavedColors(nextSaved);
+
+    // Add to current product's colours & colorVariants
+    setFormData((prev: any) => {
+      const currentColours: string[] = prev.colours || [];
+      const currentVariants: ColorVariant[] = prev.colorVariants || [];
+      const hasColour = currentColours.some((c) => c.trim().toLowerCase() === key);
+      const nextColours = hasColour ? currentColours : [...currentColours, trimmed];
+
+      const varIdx = currentVariants.findIndex((v) => v.name.trim().toLowerCase() === key);
+      const nextVariants =
+        varIdx >= 0
+          ? currentVariants.map((v, idx) => (idx === varIdx ? { ...v, name: trimmed, hex: newColorHex } : v))
+          : [...currentVariants, { name: trimmed, hex: newColorHex, image: prev.images?.[0] || '' }];
+
+      const nextPrimary = !prev.primaryColour || currentColours.length === 0 ? trimmed : prev.primaryColour;
+      return {
+        ...prev,
+        colours: nextColours,
+        colorVariants: nextVariants,
+        primaryColour: nextPrimary,
+      };
+    });
+
+    setNewColorName('');
+    setToastNotification(`Color "${trimmed}" added to product & saved for upcoming products!`);
+    setTimeout(() => setToastNotification(null), 3000);
+  };
+
+  const handleDeleteSavedColor = async (colorName: string) => {
+    const key = colorName.trim().toLowerCase();
+    const nextSaved = savedColors.filter((c) => c.name.trim().toLowerCase() !== key);
+    setSavedColors(nextSaved);
+    await saveSavedColors(nextSaved);
+  };
+
+  const handleLinkProductToVariant = (vIdx: number, targetProduct: Product | null) => {
+    setFormData((prev: any) => {
+      const nextVariants = [...(prev.colorVariants || [])];
+      if (!nextVariants[vIdx]) return prev;
+      if (targetProduct) {
+        nextVariants[vIdx] = {
+          ...nextVariants[vIdx],
+          slug: targetProduct.slug,
+          productId: targetProduct.id,
+          productName: targetProduct.name,
+          image: targetProduct.images?.[0] || nextVariants[vIdx].image || '',
+        };
+      } else {
+        nextVariants[vIdx] = {
+          ...nextVariants[vIdx],
+          slug: undefined,
+          productId: undefined,
+          productName: undefined,
+        };
+      }
+      return { ...prev, colorVariants: nextVariants };
+    });
+    setOpenProductPickerIdx(null);
+    setProductPickerSearch('');
   };
 
   const handleSyncColoursFromVariants = () => {
@@ -456,12 +623,45 @@ export default function AdminProductsPage() {
     setCustomSizeInput('');
   };
 
+  const handleSizePriceChange = (size: string, rawValue: string) => {
+    setFormData((prev: any) => {
+      const nextPrices = { ...(prev.sizePrices || {}) };
+      if (rawValue === '') {
+        delete nextPrices[size];
+      } else {
+        const parsed = Number(rawValue);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          nextPrices[size] = parsed;
+        }
+      }
+      return { ...prev, sizePrices: nextPrices };
+    });
+  };
+
+  const handleFillAllSizePrices = () => {
+    const base = Number(formData.price) || 0;
+    if (base <= 0) return;
+    setFormData((prev: any) => {
+      const nextPrices = { ...(prev.sizePrices || {}) };
+      (prev.sizes || []).forEach((sz: string) => {
+        if (nextPrices[sz] === undefined || nextPrices[sz] === null || nextPrices[sz] === '') {
+          nextPrices[sz] = base;
+        }
+      });
+      return { ...prev, sizePrices: nextPrices };
+    });
+  };
+
+  const handleClearAllSizePrices = () => {
+    setFormData((prev: any) => ({ ...prev, sizePrices: {} }));
+  };
+
   const insertFootwearTemplate = () => {
-    const tpl = `Manufactured by: Walkaroo International Pvt Ltd. Plot No 10-12, SIDCO Industrial Estate, Malumichampatti, Coimbatore - 641050 India
+    const tpl = `Manufactured by: KOSKOOL Footwear. Sector 2, Bawana Industrial Area, Delhi - 110039, India
 Commodity - Footwear
 Number of Commodity - 2N (1 Pair)
 Country of Origin - India
-Customer Care: 011-6119-7311 customercare@walkaroo.in
+Customer Care: +91 8130458265 | Koskoolshoes@gmail.com
 Please Note: The color of the original product may slightly vary due to photography lighting and your screen brightness.`;
     setFormData((prev: any) => ({ ...prev, additionalInfo: tpl }));
   };
@@ -473,20 +673,136 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
     setFormData((prev: any) => ({ ...prev, shippingInfo: tpl }));
   };
 
+  // Automatically link connected colour products reciprocally (2-way / group sync)
+  const syncReciprocalColorLinks = async (
+    currentId: string,
+    currentSlug: string,
+    currentPayload: any
+  ): Promise<number> => {
+    const rawVariants: ColorVariant[] = currentPayload.colorVariants || [];
+    const linkedTargets = rawVariants.filter((v) => v.slug && v.slug !== currentSlug);
+    if (linkedTargets.length === 0) return 0;
+
+    const savedHexMap = new Map<string, string>();
+    savedColors.forEach((sc) => savedHexMap.set(sc.name.trim().toLowerCase(), sc.hex));
+
+    const primaryName = (currentPayload.primaryColour || 'Default').trim();
+    const primaryKey = primaryName.toLowerCase();
+
+    // Build complete group of colour variants including the current product itself
+    const groupVariants: ColorVariant[] = rawVariants.map((v) => {
+      const isSelf = !v.slug && v.name.trim().toLowerCase() === primaryKey;
+      return {
+        ...v,
+        slug: isSelf ? currentSlug : v.slug,
+        productId: isSelf ? currentId : v.productId,
+        productName: isSelf ? currentPayload.name : v.productName,
+        hex: v.hex || savedHexMap.get(v.name.trim().toLowerCase()) || getColorHex(v.name),
+        image: v.image || (isSelf ? currentPayload.images?.[0] || '' : ''),
+      };
+    });
+
+    if (!groupVariants.some((v) => v.slug === currentSlug)) {
+      groupVariants.unshift({
+        name: primaryName,
+        hex: savedHexMap.get(primaryKey) || getColorHex(primaryName),
+        image: currentPayload.images?.[0] || '',
+        slug: currentSlug,
+        productId: currentId,
+        productName: currentPayload.name,
+      });
+    }
+
+    const seenTargetSlugs = new Set<string>();
+    let syncedCount = 0;
+
+    for (const targetVar of linkedTargets) {
+      const targetSlug = targetVar.slug!;
+      if (seenTargetSlugs.has(targetSlug)) continue;
+      seenTargetSlugs.add(targetSlug);
+
+      const targetProduct = allHostedProducts.find((p) => p.slug === targetSlug);
+      if (!targetProduct || targetProduct.id === currentId) continue;
+
+      const existingVariants: ColorVariant[] = [...(targetProduct.colorVariants || [])];
+      const mergedVariants: ColorVariant[] = [...existingVariants];
+
+      for (const gv of groupVariants) {
+        if (!gv.name.trim()) continue;
+        const gvKey = gv.name.trim().toLowerCase();
+        const matchIdx = mergedVariants.findIndex(
+          (ev) =>
+            (gv.slug && ev.slug === gv.slug) ||
+            ev.name.trim().toLowerCase() === gvKey
+        );
+        if (matchIdx >= 0) {
+          mergedVariants[matchIdx] = {
+            ...mergedVariants[matchIdx],
+            ...gv,
+            image: gv.image || mergedVariants[matchIdx].image || '',
+          };
+        } else {
+          mergedVariants.push(gv);
+        }
+      }
+
+      const mergedColours = Array.from(
+        new Set([
+          ...(targetProduct.colours || []),
+          ...mergedVariants.map((v) => v.name.trim()).filter(Boolean),
+        ])
+      );
+
+      await updateProduct(targetProduct.id, {
+        colorVariants: mergedVariants,
+        colours: mergedColours,
+      });
+      syncedCount++;
+    }
+
+    return syncedCount;
+  };
+
   // Handle Form Submit
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const activeSizes = new Set<string>(formData.sizes || []);
+    const cleanedSizePrices: Record<string, number> = {};
+    if (formData.sizePrices && typeof formData.sizePrices === 'object') {
+      for (const [sz, val] of Object.entries(formData.sizePrices)) {
+        const num = Number(val);
+        if (activeSizes.has(sz) && Number.isFinite(num) && num > 0) {
+          cleanedSizePrices[sz] = num;
+        }
+      }
+    }
+    const payload = { ...formData, sizePrices: cleanedSizePrices };
+
+    let savedId = editingProduct?.id || '';
+    let savedSlug = payload.slug || editingProduct?.slug || '';
+
     if (editingProduct) {
-      await updateProduct(editingProduct.id, formData);
+      await updateProduct(editingProduct.id, payload);
       if (formData.showOnHomepage !== homeProductIds.has(editingProduct.id)) {
         await toggleProductHomepageShowcase(editingProduct.id);
       }
     } else {
-      const res = await createProduct(formData);
+      const res = await createProduct(payload);
+      if (res.data?.id) savedId = res.data.id;
+      if (res.data?.slug) savedSlug = res.data.slug;
       if (formData.showOnHomepage && res.data?.id) {
         await toggleProductHomepageShowcase(res.data.id);
       }
     }
+
+    if (savedId && savedSlug) {
+      const synced = await syncReciprocalColorLinks(savedId, savedSlug, payload);
+      if (synced > 0) {
+        setToastNotification(`Saved & auto-linked ${synced} connected colour product${synced > 1 ? 's' : ''}!`);
+        setTimeout(() => setToastNotification(null), 3500);
+      }
+    }
+
     setIsAddModalOpen(false);
     fetchProductsList();
   };
@@ -804,7 +1120,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                     <td className="py-3 px-4">
                       <div className="w-12 h-12 rounded-xl bg-gray-50 relative overflow-hidden border border-gray-200 shrink-0">
                         <Image
-                          src={p.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                          src={p.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                           alt={p.name}
                           fill
                           loading="lazy"
@@ -840,6 +1156,17 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           ₹{p.originalPrice}
                         </span>
                       )}
+                      {p.sizePrices && Object.keys(p.sizePrices).length > 0 && (() => {
+                        const vals = Object.values(p.sizePrices).map(Number).filter((v) => Number.isFinite(v) && v > 0);
+                        if (vals.length === 0) return null;
+                        const minP = Math.min(...vals);
+                        const maxP = Math.max(...vals);
+                        return (
+                          <div className="text-[10px] font-semibold text-brand-700 mt-0.5">
+                            {minP === maxP ? `Size price: ₹${minP}` : `Sizes: ₹${minP}–₹${maxP}`}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     {/* Status */}
@@ -1057,7 +1384,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                       required
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="e.g. chipit or Walkaroo Urbanoz Sandals"
+                      placeholder="e.g. School Shoes Black (DLX)"
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
                     />
                   </div>
@@ -1070,7 +1397,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                         type="text"
                         value={formData.brand}
                         onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                        placeholder="e.g. KOSKOOL, URBANOZ, BOUNCEEZ"
+                        placeholder="e.g. KOSKOOL"
                         className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
                       />
                     </div>
@@ -1080,7 +1407,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                         type="text"
                         value={formData.slug}
                         onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                        placeholder="e.g. chipit-kids-sandals"
+                        placeholder="e.g. school-shoes-black-dlx"
                         className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-mono text-[11px]"
                       />
                     </div>
@@ -1270,8 +1597,141 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
 
               {/* ================= TAB 2: COLORS & SWATCHES ================= */}
               {activeModalTab === 'colors' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-5">
+                  {/* Add New Color (Circle Picker + Custom Name -> Saved for All Upcoming Products) */}
+                  <div className="bg-gradient-to-br from-gray-50 to-white border border-gray-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-navy-950 flex items-center gap-1.5">
+                          <Palette className="w-4 h-4 text-brand-600" />
+                          <span>Create & Save New Colour Tag</span>
+                        </h4>
+                        <p className="text-[11px] text-gray-500">
+                          Click the circle to pick any colour, write your own name, and save it for this & all upcoming products.
+                        </p>
+                      </div>
+                      {newColorName.trim() && (
+                        <div className="flex items-center gap-1.5 text-[11px] text-gray-500">
+                          <span>Preview:</span>
+                          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-xl border border-black bg-gray-50 text-xs font-bold text-gray-900 shadow-sm">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-black/15 inline-block shrink-0"
+                              style={{ backgroundColor: newColorHex }}
+                            />
+                            <span>{newColorName.trim()}</span>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      {/* Circular Color Picker */}
+                      <label
+                        className="relative flex items-center gap-2 cursor-pointer group"
+                        title="Click circle to choose colour"
+                      >
+                        <input
+                          type="color"
+                          value={newColorHex}
+                          onChange={(e) => setNewColorHex(e.target.value)}
+                          className="sr-only"
+                        />
+                        <span
+                          className="w-10 h-10 rounded-full border-2 border-gray-300 group-hover:border-navy-950 shadow-sm transition-transform group-hover:scale-105 inline-block shrink-0"
+                          style={{ backgroundColor: newColorHex }}
+                        />
+                        <span className="text-[11px] font-mono font-semibold text-gray-600 bg-white border border-gray-200 rounded-lg px-2 py-1">
+                          {newColorHex.toUpperCase()}
+                        </span>
+                      </label>
+
+                      {/* Custom Color Name Input */}
+                      <input
+                        type="text"
+                        value={newColorName}
+                        onChange={(e) => setNewColorName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddAndSaveNewColor();
+                          }
+                        }}
+                        placeholder="Write colour name (e.g. Midnight Blue, Cherry Red)"
+                        className="flex-1 min-w-[200px] bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 font-semibold focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={handleAddAndSaveNewColor}
+                        disabled={!newColorName.trim()}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold bg-navy-950 text-white hover:bg-brand-600 disabled:opacity-40 disabled:cursor-not-allowed px-4 py-2.5 rounded-xl transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add & Save Colour</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Saved Colours Palette (Choose Older Colours) */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <label className="block text-xs font-bold text-gray-800">
+                          Saved Colours Palette (Click to Add / Remove on This Product)
+                        </label>
+                        <p className="text-[11px] text-gray-400">
+                          Includes all your previously saved colours — click any tag to select it for this product
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-semibold text-gray-400">
+                        {savedColors.length} saved
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {savedColors.map((sc) => {
+                        const key = sc.name.trim().toLowerCase();
+                        const isSelected =
+                          (formData.colours || []).some((c: string) => c.trim().toLowerCase() === key) ||
+                          (formData.colorVariants || []).some((v: ColorVariant) => v.name.trim().toLowerCase() === key);
+                        return (
+                          <div key={sc.name} className="relative group inline-flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleProductColor(sc)}
+                              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition cursor-pointer ${
+                                isSelected
+                                  ? 'border-black bg-gray-50 font-bold text-gray-950 shadow-sm ring-1 ring-black/10 pr-7'
+                                  : 'border-gray-200 bg-white hover:border-gray-400 text-gray-700 font-medium pr-6'
+                              }`}
+                              title={isSelected ? `Remove ${sc.name} from product` : `Add ${sc.name} to product`}
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full border border-black/15 inline-block shrink-0 shadow-xs"
+                                style={{ backgroundColor: sc.hex }}
+                              />
+                              <span>{sc.name}</span>
+                              {isSelected && <Check className="w-3 h-3 text-emerald-600 ml-0.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteSavedColor(sc.name);
+                              }}
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-[10px]"
+                              title={`Delete "${sc.name}" from saved palette`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Primary Colour & Available Colours */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
                     {/* Primary Colour */}
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -1314,7 +1774,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           Color Swatch Variants (Thumbnails on Product Page)
                         </label>
                         <p className="text-[11px] text-gray-400">
-                          Each variant appears as a clickable swatch button with its image
+                          Each variant appears as a clickable colour tag on the product page
                         </p>
                       </div>
 
@@ -1323,10 +1783,22 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           <button
                             type="button"
                             onClick={() => {
-                              const created = formData.colours.map((c: string, idx: number) => ({
-                                name: c,
-                                image: formData.images[idx] || formData.images[0] || '',
-                              }));
+                              const existingMap = new Map<string, ColorVariant>();
+                              (formData.colorVariants || []).forEach((v: ColorVariant) => {
+                                existingMap.set(v.name.trim().toLowerCase(), v);
+                              });
+                              const savedMap = new Map<string, string>();
+                              savedColors.forEach((sc) => savedMap.set(sc.name.trim().toLowerCase(), sc.hex));
+
+                              const created = formData.colours.map((c: string, idx: number) => {
+                                const key = c.trim().toLowerCase();
+                                const prevVar = existingMap.get(key);
+                                return {
+                                  name: c,
+                                  hex: prevVar?.hex || savedMap.get(key) || getColorHex(c),
+                                  image: prevVar?.image || formData.images[idx] || formData.images[0] || '',
+                                };
+                              });
                               setFormData({ ...formData, colorVariants: created });
                             }}
                             className="text-[10px] font-bold text-brand-600 hover:text-brand-700 bg-brand-50 hover:bg-brand-100 px-2.5 py-1 rounded-lg transition"
@@ -1351,78 +1823,202 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                         <Palette className="w-6 h-6 text-gray-400 mx-auto mb-1.5" />
                         <p className="font-semibold text-gray-700">No color variants created yet</p>
                         <p className="text-[11px] text-gray-400 mt-0.5">
-                          Click "Add Variant" or "Populate from Colours" to show color swatches on the product page
+                          Select colours above, create a new colour, or click "Add Variant"
                         </p>
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        {formData.colorVariants.map((variant: ColorVariant, vIdx: number) => (
-                          <div
-                            key={vIdx}
-                            className="bg-gray-50 border border-gray-200 rounded-2xl p-3 flex items-center gap-3"
-                          >
-                            {/* Thumbnail preview */}
-                            <div className="relative w-12 h-12 rounded-xl bg-white border border-gray-200 overflow-hidden flex items-center justify-center flex-shrink-0">
-                              {variant.image ? (
-                                <Image src={variant.image} alt={variant.name} fill className="object-contain p-1" />
-                              ) : (
-                                <Palette className="w-5 h-5 text-gray-400" />
+                        {formData.colorVariants.map((variant: ColorVariant, vIdx: number) => {
+                          const resolvedHex = variant.hex || getColorHex(variant.name);
+                          const linkedProduct = variant.slug
+                            ? allHostedProducts.find((p) => p.slug === variant.slug)
+                            : undefined;
+                          const displayThumb = linkedProduct?.images?.[0] || variant.image;
+                          const displayLinkedName = linkedProduct?.name || variant.productName || variant.slug;
+                          const isPickerOpen = openProductPickerIdx === vIdx;
+                          const q = productPickerSearch.trim().toLowerCase();
+                          const filteredPickerProducts = allHostedProducts.filter((p) => {
+                            if (!q) return true;
+                            return (
+                              p.name.toLowerCase().includes(q) ||
+                              p.slug.toLowerCase().includes(q) ||
+                              (p.primaryColour || '').toLowerCase().includes(q) ||
+                              (p.productType || '').toLowerCase().includes(q)
+                            );
+                          });
+
+                          return (
+                            <div
+                              key={vIdx}
+                              className="bg-gray-50 border border-gray-200 rounded-2xl p-3 space-y-2.5"
+                            >
+                              <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                                {/* Thumbnail preview */}
+                                <div className="relative w-12 h-12 rounded-xl bg-white border border-gray-200 overflow-hidden flex items-center justify-center flex-shrink-0">
+                                  {displayThumb ? (
+                                    <Image src={displayThumb} alt={variant.name} fill className="object-contain p-1" />
+                                  ) : (
+                                    <Palette className="w-5 h-5 text-gray-400" />
+                                  )}
+                                </div>
+
+                                {/* Circle Color Picker for this variant */}
+                                <label
+                                  className="cursor-pointer flex-shrink-0"
+                                  title="Click circle to change colour"
+                                >
+                                  <input
+                                    type="color"
+                                    value={resolvedHex}
+                                    onChange={(e) => handleUpdateColorVariant(vIdx, 'hex', e.target.value)}
+                                    className="sr-only"
+                                  />
+                                  <span
+                                    className="w-7 h-7 rounded-full border-2 border-gray-300 hover:border-navy-950 shadow-xs inline-block"
+                                    style={variant.hex ? { backgroundColor: variant.hex } : getColorStyle(variant.name)}
+                                  />
+                                </label>
+
+                                {/* Name input */}
+                                <div className="w-32 flex-shrink-0">
+                                  <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Colour Name</label>
+                                  <input
+                                    type="text"
+                                    value={variant.name}
+                                    onChange={(e) => handleUpdateColorVariant(vIdx, 'name', e.target.value)}
+                                    placeholder="e.g. Tan"
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 font-semibold focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                  />
+                                </div>
+
+                                {/* Linked Hosted Product Selector */}
+                                <div className="flex-1 min-w-[200px]">
+                                  <label className="block text-[10px] font-bold text-gray-600 mb-0.5">
+                                    Linked Hosted Product (Clicking colour opens this product)
+                                  </label>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenProductPickerIdx(isPickerOpen ? null : vIdx);
+                                        setProductPickerSearch('');
+                                      }}
+                                      className={`flex-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs transition text-left cursor-pointer ${
+                                        variant.slug
+                                          ? 'bg-white border-brand-300 text-navy-950 font-semibold hover:border-brand-500'
+                                          : 'bg-white border-gray-200 text-gray-500 hover:border-gray-400'
+                                      }`}
+                                    >
+                                      <span className="flex items-center gap-2 truncate">
+                                        <Link2 className="w-3.5 h-3.5 text-brand-600 shrink-0" />
+                                        <span className="truncate">
+                                          {variant.slug
+                                            ? displayLinkedName
+                                            : 'Choose / Link a hosted product...'}
+                                        </span>
+                                      </span>
+                                      <ChevronDown className={`w-3.5 h-3.5 text-gray-400 shrink-0 transition-transform ${isPickerOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+
+                                    {variant.slug && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleLinkProductToVariant(vIdx, null)}
+                                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
+                                        title="Unlink product"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Delete variant */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveColorVariant(vIdx)}
+                                  className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition flex-shrink-0"
+                                  title="Delete variant"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+
+                              {/* Searchable & Scrollable Hosted Product Picker Dropdown */}
+                              {isPickerOpen && (
+                                <div className="bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden">
+                                  {/* Search Bar */}
+                                  <div className="p-2 border-b border-gray-100 flex items-center gap-2 bg-gray-50/70">
+                                    <Search className="w-3.5 h-3.5 text-gray-400 shrink-0 ml-1" />
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={productPickerSearch}
+                                      onChange={(e) => setProductPickerSearch(e.target.value)}
+                                      placeholder="Search hosted products by name, colour, or slug..."
+                                      className="w-full bg-transparent text-xs text-navy-950 placeholder:text-gray-400 focus:outline-none py-1"
+                                    />
+                                    {productPickerSearch && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setProductPickerSearch('')}
+                                        className="text-gray-400 hover:text-gray-600 p-0.5"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Scrollable Product List */}
+                                  <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+                                    {filteredPickerProducts.length === 0 ? (
+                                      <div className="p-4 text-center text-xs text-gray-400">
+                                        No hosted products match "{productPickerSearch}"
+                                      </div>
+                                    ) : (
+                                      filteredPickerProducts.map((hp) => {
+                                        const isLinked = variant.slug === hp.slug;
+                                        return (
+                                          <button
+                                            key={hp.id}
+                                            type="button"
+                                            onClick={() => handleLinkProductToVariant(vIdx, hp)}
+                                            className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-brand-50/60 transition cursor-pointer ${
+                                              isLinked ? 'bg-brand-50' : ''
+                                            }`}
+                                          >
+                                            <div className="relative w-9 h-9 rounded-lg bg-gray-50 border border-gray-200 overflow-hidden shrink-0">
+                                              {hp.images?.[0] ? (
+                                                <Image src={hp.images[0]} alt={hp.name} fill className="object-contain p-0.5" />
+                                              ) : (
+                                                <Package className="w-4 h-4 text-gray-400 m-auto mt-2" />
+                                              )}
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                              <div className="text-xs font-bold text-navy-950 truncate">
+                                                {hp.name}
+                                              </div>
+                                              <div className="text-[10px] text-gray-500 flex items-center gap-2 truncate">
+                                                <span>₹{hp.price}</span>
+                                                <span>•</span>
+                                                <span>{hp.primaryColour}</span>
+                                                <span>•</span>
+                                                <span className="font-mono text-gray-400 truncate">{hp.slug}</span>
+                                              </div>
+                                            </div>
+                                            {isLinked && (
+                                              <Check className="w-4 h-4 text-brand-600 shrink-0" />
+                                            )}
+                                          </button>
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                </div>
                               )}
                             </div>
-
-                            {/* Name input */}
-                            <div className="w-32 flex-shrink-0">
-                              <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Colour Name</label>
-                              <input
-                                type="text"
-                                value={variant.name}
-                                onChange={(e) => handleUpdateColorVariant(vIdx, 'name', e.target.value)}
-                                placeholder="e.g. Tan"
-                                className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 font-semibold focus:outline-none focus:ring-1 focus:ring-brand-500"
-                              />
-                            </div>
-
-                            {/* Image URL input */}
-                            <div className="flex-1">
-                              <label className="block text-[10px] font-bold text-gray-600 mb-0.5">Swatch Image URL</label>
-                              <input
-                                type="text"
-                                value={variant.image}
-                                onChange={(e) => handleUpdateColorVariant(vIdx, 'image', e.target.value)}
-                                placeholder="/cdn/shop/files/... or https://..."
-                                className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-brand-500"
-                              />
-                            </div>
-
-                            {/* Quick image shortcuts if available */}
-                            {formData.images && formData.images.length > 0 && (
-                              <div className="hidden sm:flex items-center gap-1 flex-shrink-0">
-                                <span className="text-[10px] text-gray-400 font-medium">Use img:</span>
-                                {formData.images.slice(0, 3).map((imgUrl: string, imgIdx: number) => (
-                                  <button
-                                    key={imgIdx}
-                                    type="button"
-                                    onClick={() => handleUpdateColorVariant(vIdx, 'image', imgUrl)}
-                                    className="relative w-7 h-7 rounded border border-gray-200 overflow-hidden hover:border-brand-500 bg-white"
-                                    title={`Use image #${imgIdx + 1}`}
-                                  >
-                                    <Image src={imgUrl} alt="pick" fill className="object-contain" />
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Delete variant */}
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveColorVariant(vIdx)}
-                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition flex-shrink-0"
-                              title="Delete variant"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1640,7 +2236,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                       rows={4}
                       value={formData.additionalInfo || ''}
                       onChange={(e) => setFormData({ ...formData, additionalInfo: e.target.value })}
-                      placeholder="Manufactured by: Walkaroo International Pvt Ltd...&#10;Commodity: Footwear&#10;Country of Origin: India&#10;Customer Care: 011-6119-7311..."
+                      placeholder="Manufactured by: KOSKOOL Footwear, Sector 2, Bawana Industrial Area, Delhi - 110039...&#10;Commodity: Footwear&#10;Country of Origin: India&#10;Customer Care: +91 8130458265..."
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 leading-relaxed font-sans"
                     />
                     <span className="text-[10px] text-gray-400">
@@ -1767,8 +2363,8 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
 
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {[
-                          '5', '6', '7', '8', '9', '10', '11', '1', '2', '3', '4',
-                          '9C', '10C', '11C', '12C', '13C'
+                          '7C', '8C', '9C', '10C', '11C', '12C', '13C',
+                          '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'
                         ].map((sz) => {
                           const isChecked = formData.sizes?.includes(sz);
                           return (
@@ -1817,6 +2413,81 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           + Add Size
                         </button>
                       </div>
+                    </div>
+
+                    {/* Size-Based Pricing */}
+                    <div className="space-y-2.5 pt-3 border-t border-gray-100">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700">
+                            Size-Based Pricing (Optional)
+                          </label>
+                          <p className="text-[11px] text-gray-400">
+                            Set a different price per size. Leave blank to use base price (₹{formData.price || 0}).
+                          </p>
+                        </div>
+                        {(formData.sizes?.length || 0) > 0 && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleFillAllSizePrices}
+                              className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold transition"
+                            >
+                              Fill Empty (₹{formData.price || 0})
+                            </button>
+                            {formData.sizePrices && Object.keys(formData.sizePrices).length > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleClearAllSizePrices}
+                                className="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-[11px] font-bold transition"
+                              >
+                                Clear All
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {(!formData.sizes || formData.sizes.length === 0) ? (
+                        <div className="text-xs text-gray-400 bg-gray-50 border border-dashed border-gray-200 rounded-xl p-3 text-center">
+                          Select or add at least one size above to configure size-wise pricing.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                          {formData.sizes.map((sz: string) => {
+                            const customPrice = formData.sizePrices?.[sz];
+                            const hasCustom = customPrice !== undefined && customPrice !== null && customPrice !== '';
+                            return (
+                              <div
+                                key={sz}
+                                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border transition ${
+                                  hasCustom
+                                    ? 'bg-brand-50/40 border-brand-200'
+                                    : 'bg-gray-50 border-gray-200'
+                                }`}
+                              >
+                                <span className="text-xs font-black text-navy-950 min-w-[2rem]">
+                                  {sz}
+                                </span>
+                                <div className="relative flex-1">
+                                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-gray-400">
+                                    ₹
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={hasCustom ? customPrice : ''}
+                                    onChange={(e) => handleSizePriceChange(sz, e.target.value)}
+                                    placeholder={String(formData.price || 0)}
+                                    className="w-full bg-white border border-gray-200 rounded-lg pl-5 pr-2 py-1 text-xs font-bold text-navy-950 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
 

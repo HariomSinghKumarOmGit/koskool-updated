@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
 import {
   Lock,
   Mail,
@@ -23,9 +24,17 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get('redirect') || '';
+  const isVerifiedRedirect = searchParams.get('verified') === '1';
+  const authCode = searchParams.get('code');
+  const tokenHash = searchParams.get('token_hash');
+  const authType = searchParams.get('type') as 'signup' | 'email' | 'recovery' | 'invite' | null;
   const isAdminRedirect = redirectUrl.startsWith('/admin');
 
   const { login, signup, resendVerificationEmail, resetPassword, user, isAdmin, isLoading } = useAuth();
+  const verificationHandledRef = useRef(false);
+  const [handlingVerification, setHandlingVerification] = useState(
+    Boolean(authCode || (tokenHash && authType))
+  );
 
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot_password'>(
     isAdminRedirect ? 'login' : 'login'
@@ -42,23 +51,55 @@ function LoginContent() {
   const [isUnverified, setIsUnverified] = useState(false);
   const [signupComplete, setSignupComplete] = useState(false);
 
-  // If already logged in, redirect appropriately
+  // If user landed directly on /login from a Supabase verification link (?code=... or ?token_hash=...),
+  // complete verification, sign out any auto-created session, and keep them on /login.
   useEffect(() => {
-    if (!isLoading && user) {
+    if (verificationHandledRef.current) return;
+    if (!authCode && !(tokenHash && authType)) return;
+    verificationHandledRef.current = true;
+
+    (async () => {
+      try {
+        if (authCode) {
+          await supabase.auth.exchangeCodeForSession(authCode);
+        } else if (tokenHash && authType) {
+          await supabase.auth.verifyOtp({ token_hash: tokenHash, type: authType });
+        }
+        await supabase.auth.signOut();
+        localStorage.removeItem('koskool_auth_user');
+        document.cookie = 'koskool_role=; path=/; max-age=0; SameSite=Lax';
+        setMode('login');
+        setSuccessMsg('Your email has been verified! Please sign in to continue.');
+        router.replace('/login?verified=1');
+      } catch {
+        setError('Email verification link expired or invalid. Please sign in or request a new link.');
+      } finally {
+        setHandlingVerification(false);
+      }
+    })();
+  }, [authCode, tokenHash, authType, router]);
+
+  // If already logged in, redirect appropriately (unless finishing email verification)
+  useEffect(() => {
+    if (!isLoading && !handlingVerification && !isVerifiedRedirect && user) {
       if (user.role === 'admin') {
         router.replace(redirectUrl || '/admin');
       } else if (!isAdminRedirect) {
         router.replace(redirectUrl || '/account');
       }
     }
-  }, [user, isLoading, redirectUrl, isAdminRedirect, router]);
+  }, [user, isLoading, handlingVerification, isVerifiedRedirect, redirectUrl, isAdminRedirect, router]);
 
-  // If redirected from admin, force login mode
+  // If redirected from admin or email verification, force login mode and show notice
   useEffect(() => {
     if (isAdminRedirect) {
       setMode('login');
     }
-  }, [isAdminRedirect]);
+    if (isVerifiedRedirect) {
+      setMode('login');
+      setSuccessMsg('Your email has been verified! Please sign in to continue.');
+    }
+  }, [isAdminRedirect, isVerifiedRedirect]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -30,14 +30,14 @@ function BannerProductCard({ product }: { product: Product }) {
 
   const imageSrc =
     product.images[0] ||
-    '/cdn/shop/files/WGP53410-TAN-GENTS_7608173e-b30c-4214-ad1d-02182418d1a2.v_1786511338_width_1600.jpg';
+    '/images/products/school-shoes-black-dlx.jpg';
 
   return (
     <div className="group relative bg-white rounded-2xl border border-gray-100 hover:border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between">
       {/* Product Image Area with Floating Rating & Red Cart Button */}
       <div className="relative aspect-square bg-[#fbfbfb] p-3 sm:p-4 overflow-hidden">
         {/* Top-Right Star Rating Pill */}
-        {product.rating && (
+        {(product.rating ?? 0) > 0 && (
           <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-white/95 backdrop-blur-sm border border-gray-100 shadow-sm text-[10px] sm:text-[11px] font-bold text-gray-800">
             <Star className="w-2.5 sm:w-3 h-2.5 sm:h-3 fill-amber-400 text-amber-400" />
             <span>{product.rating.toFixed(1)}</span>
@@ -191,11 +191,16 @@ export default function BannerSectionShowcase() {
 
         return (
           <section key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            {/* 1. Promotional Banner Card (Clean, Full Forefront, Zero Text Parallax) */}
+            {/* 1. Footer Banner Card (Responsive Portrait on Mobile, Landscape on PC) */}
+            {section.title && (
+              <h2 className="text-lg sm:text-2xl font-black text-navy-950 tracking-tight mb-3 sm:mb-4">
+                {section.title}
+              </h2>
+            )}
             <div className="w-full rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
               <Link
                 href={section.bannerLink || '#'}
-                className="block relative aspect-[1000/500] sm:aspect-[5760/2345] w-full"
+                className="block relative aspect-[1000/1250] sm:aspect-[5760/2345] w-full"
                 title={section.bannerAlt || section.title}
               >
                 <picture className="w-full h-full block">

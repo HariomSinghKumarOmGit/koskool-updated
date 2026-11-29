@@ -10,25 +10,21 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'KOSKOOL | School Shoes, Accessories & Bags for Boys and Girls',
+  title: 'KOSKOOL | School Shoes, Sports & Canvas Footwear for School Kids',
   description:
-    "Explore KOSKOOL's collection of school shoes, sports shoes, fabric shoes, school bags and accessories for boys and girls. Aaao school chale hum.",
+    "Explore KOSKOOL's collection of school shoes, PT sports shoes, and canvas socks shoes for school-going boys and girls. Aaao school chale hum.",
   keywords: [
     'KOSKOOL',
     'school shoes',
     'boys school shoes',
     'girls school shoes',
+    'kids school shoes',
     'sports shoes',
     'PT shoes',
     'fabric shoes',
     'kindergarten shoes',
     'middle wing shoes',
     'senior wing shoes',
-    'school bags',
-    'school backpacks',
-    'school water bottles',
-    'geometry box',
-    'school accessories',
   ],
   authors: [{ name: 'KOSKOOL - Owner Vipul Singla' }],
   icons: {

@@ -13,7 +13,7 @@ export default function NotFound() {
             Page Not Found
           </h1>
           <p className="text-sm text-gray-500">
-            Sorry, we couldn&apos;t find the school shoe, accessory, or page you were looking for.
+            Sorry, we couldn&apos;t find the school shoe or page you were looking for.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">

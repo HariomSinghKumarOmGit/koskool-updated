@@ -646,7 +646,7 @@ export default function AdminOrdersPage() {
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-50 relative overflow-hidden border border-gray-200 shrink-0">
                         <Image
-                          src={item.image || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                          src={item.image || '/images/products/school-shoes-black-dlx.jpg'}
                           alt={item.name}
                           fill
                           className="object-contain p-1"

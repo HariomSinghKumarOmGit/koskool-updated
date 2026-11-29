@@ -37,11 +37,11 @@ import {
 import { uploadToStorage } from '@/lib/supabase';
 
 const PRESET_BANNER_IMAGES = [
-  { label: 'School Uniform Hero (Boys & Girls)', url: '/cdn/shop/files/School-Banner_ed631f12-33bd-4c6d-94df-a5ffd9f8ba73.v_1767783342_width_5760.jpg' },
-  { label: 'PT & Sports Drill Shoes Banner', url: '/cdn/shop/files/Sports-Shoe-Web-Banner_934e3fd0-00bd-4c35-a071-b8943d6e32a6.v_1778128141_width_5760.jpg' },
-  { label: 'Kindergarten & Junior Steps Banner', url: '/cdn/shop/files/Kids-Banner.v_1768369268_width_5760.jpg' },
-  { label: 'Bounceez Ergonomic Sole Banner', url: '/cdn/shop/files/Bounceez-Web-Banner-4_94081796-b190-48a0-a99c-0b229a04a5c0.v_1772773040_width_5760.jpg' },
-  { label: 'Bloomsy Collection Banner', url: '/cdn/shop/files/Bloomsy-Web-Banner_47afcd51-e579-4b9f-a174-6a95c1fa1213.v_1781954684_width_5760.jpg' },
+  { label: 'School Uniform Hero (Boys & Girls)', url: '/images/banners/hb1-desktop.jpg' },
+  { label: 'PT & Sports Drill Shoes Banner', url: '/images/banners/hb2-desktop.jpg' },
+  { label: 'Kindergarten & Junior Steps Banner', url: '/images/banners/hb3-desktop.jpg' },
+  { label: 'KOSKOOL Classroom & Everyday Banner', url: '/images/banners/fb1-desktop.jpg' },
+  { label: 'KOSKOOL School Morning Collection Banner', url: '/images/banners/fb2-desktop.jpg' },
 ];
 
 export default function AdminHeroSectionPage() {
@@ -66,8 +66,8 @@ export default function AdminHeroSectionPage() {
     primaryCtaLink: '/collections/boys',
     secondaryCtaText: 'Shop Girls',
     secondaryCtaLink: '/collections/girls',
-    tertiaryCtaText: 'Explore Accessories',
-    tertiaryCtaLink: '/collections/accessories',
+    tertiaryCtaText: '',
+    tertiaryCtaLink: '',
     is_active: true,
   });
 

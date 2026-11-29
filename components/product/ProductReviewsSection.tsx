@@ -925,7 +925,7 @@ export default function ProductReviewsSection({
                         </button>
 
                         <span className="text-[11px] text-gray-400">
-                          Product: {product.brand || 'Walkaroo'}
+                          Product: {product.brand || 'KOSKOOL'}
                         </span>
                       </div>
                     </div>
@@ -1029,14 +1029,14 @@ export default function ProductReviewsSection({
             <div className="flex items-center gap-3 bg-gray-50 p-3 rounded-2xl border border-gray-200">
               <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-gray-200 bg-white">
                 <img
-                  src={product.images[0] || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg'}
+                  src={product.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                   alt={product.name}
                   className="w-full h-full object-cover"
                 />
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-bold text-gray-900 truncate">{product.name}</p>
-                <p className="text-[11px] text-gray-500">₹{product.price} • {product.brand || 'Walkaroo'}</p>
+                <p className="text-[11px] text-gray-500">₹{product.price} • {product.brand || 'KOSKOOL'}</p>
               </div>
             </div>
 

@@ -44,15 +44,61 @@ export const COLOR_HEX_MAP: Record<string, string> = {
   cream: '#FFFDD0',
 };
 
-export function getColorHex(name: string): string {
-  if (!name) return '#4B5563';
-  const clean = name.trim().toLowerCase();
-  return COLOR_HEX_MAP[clean] || '#4B5563';
+export interface SavedColor {
+  name: string;
+  hex: string;
 }
 
-export function getColorStyle(name: string): React.CSSProperties {
+export const DEFAULT_SAVED_COLORS: SavedColor[] = [
+  { name: 'Black', hex: '#111827' },
+  { name: 'White', hex: '#FFFFFF' },
+  { name: 'Navy', hex: '#1E3A8A' },
+  { name: 'Blue', hex: '#2563EB' },
+  { name: 'Sky Blue', hex: '#38BDF8' },
+  { name: 'Tan', hex: '#D29054' },
+  { name: 'Brown', hex: '#633B18' },
+  { name: 'Olive', hex: '#556B2F' },
+  { name: 'Grey', hex: '#6B7280' },
+  { name: 'Maroon', hex: '#800000' },
+  { name: 'Red', hex: '#DC2626' },
+  { name: 'Pink', hex: '#EC4899' },
+  { name: 'Green', hex: '#16A34A' },
+  { name: 'Yellow', hex: '#EAB308' },
+  { name: 'Orange', hex: '#F97316' },
+  { name: 'Purple', hex: '#7E22CE' },
+  { name: 'Beige', hex: '#E8DCCA' },
+  { name: 'Cream', hex: '#FFFDD0' },
+];
+
+const CUSTOM_COLOR_HEX_MAP: Record<string, string> = {};
+
+export function registerCustomColors(colors: SavedColor[]) {
+  if (!Array.isArray(colors)) return;
+  colors.forEach((c) => {
+    if (c?.name && c?.hex) {
+      CUSTOM_COLOR_HEX_MAP[c.name.trim().toLowerCase()] = c.hex.trim();
+    }
+  });
+}
+
+export function getColorHex(name: string, customHex?: string): string {
+  if (customHex && /^#[0-9a-fA-F]{3,8}$/.test(customHex.trim())) {
+    return customHex.trim();
+  }
+  if (!name) return '#4B5563';
+  const clean = name.trim().toLowerCase();
+  return CUSTOM_COLOR_HEX_MAP[clean] || COLOR_HEX_MAP[clean] || '#4B5563';
+}
+
+export function getColorStyle(name: string, customHex?: string): React.CSSProperties {
+  if (customHex && /^#[0-9a-fA-F]{3,8}$/.test(customHex.trim())) {
+    return { backgroundColor: customHex.trim() };
+  }
   if (!name) return { backgroundColor: '#4B5563' };
   const clean = name.trim().toLowerCase();
+  if (CUSTOM_COLOR_HEX_MAP[clean]) {
+    return { backgroundColor: CUSTOM_COLOR_HEX_MAP[clean] };
+  }
   if (clean === 'red & navy') {
     return { background: 'linear-gradient(135deg, #DC2626 50%, #1E3A8A 50%)' };
   }

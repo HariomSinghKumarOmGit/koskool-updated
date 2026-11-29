@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
-import { PRODUCTS, Product } from '@/data/products';
+import { PRODUCTS, Product, getProductPriceForSize } from '@/data/products';
 import {
   RotateCcw,
   Star,
@@ -124,12 +124,11 @@ export default function CartPage() {
     }, 1500);
   };
 
-  // Recommended products for "You may also like" - matching screenshot 3 exactly
+  // Recommended products for "You may also like"
   const recommendedList = [
-    PRODUCTS.find((p) => p.id === 'wgp53410-tan'),
-    PRODUCTS.find((p) => p.id === 'wgp53283-black'),
-    PRODUCTS.find((p) => p.id === 'wgp53283-tan'),
-    PRODUCTS.find((p) => p.id === 'wgr53350-olive'),
+    PRODUCTS.find((p) => p.id === 'school-shoes-black-dlx'),
+    PRODUCTS.find((p) => p.id === 'school-shoes-white-dlx'),
+    PRODUCTS.find((p) => p.id === 'black-socks-shoes'),
   ].filter(Boolean) as Product[];
 
   // Free shipping calculation
@@ -144,7 +143,7 @@ export default function CartPage() {
         </div>
         <h1 className="text-3xl font-extrabold text-navy-950">Your cart is empty</h1>
         <p className="text-sm text-gray-500 max-w-md mx-auto">
-          Explore our collection of sandals, school footwear, backpacks, and accessories.
+          Explore our collection of uniform school shoes, PT sports shoes, and canvas footwear for school kids.
         </p>
         <Link
           href="/collections/boys"
@@ -187,7 +186,7 @@ export default function CartPage() {
                   {/* Product Image */}
                   <div className="w-20 h-20 sm:w-28 sm:h-28 relative shrink-0 overflow-hidden rounded-xl bg-[#fbfbfb] border border-gray-100 flex items-center justify-center">
                     <Image
-                      src={item.product.images[0] || '/cdn/shop/files/WGP53410-TAN-GENTS_7608173e-b30c-4214-ad1d-02182418d1a2.v_1786511338_width_1600.jpg'}
+                      src={item.product.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                       alt={item.product.name}
                       fill
                       className="object-contain p-1.5"
@@ -206,7 +205,7 @@ export default function CartPage() {
                       </p>
                     )}
                     <p className="text-xs sm:text-sm text-gray-900 font-bold pt-0.5">
-                      ₹ {item.product.price.toLocaleString('en-IN')}.00
+                      ₹ {getProductPriceForSize(item.product, item.selectedSize).toLocaleString('en-IN')}.00
                     </p>
                   </div>
                 </div>
@@ -248,7 +247,7 @@ export default function CartPage() {
                   {/* Line Item Total */}
                   <div className="text-right min-w-[70px] sm:min-w-[80px]">
                     <span className="text-sm sm:text-base font-bold text-gray-950">
-                      ₹ {(item.product.price * item.quantity).toLocaleString('en-IN')}.00
+                      ₹ {(getProductPriceForSize(item.product, item.selectedSize) * item.quantity).toLocaleString('en-IN')}.00
                     </span>
                   </div>
                 </div>
@@ -449,7 +448,7 @@ export default function CartPage() {
                       className="block relative aspect-square bg-[#f8f9fa] rounded-2xl overflow-hidden mb-3 p-4 flex items-center justify-center"
                     >
                       {/* Rating pill top-right if available */}
-                      {product.rating && (
+                      {(product.rating ?? 0) > 0 && (
                         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 bg-white/90 backdrop-blur-sm px-2 py-0.5 rounded-full text-[10px] font-bold text-gray-800 shadow-2xs">
                           <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
                           <span>{product.rating}</span>

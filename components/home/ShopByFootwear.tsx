@@ -65,7 +65,7 @@ export default function ShopByFootwear() {
               id: c.slug,
               title: c.name,
               subtitle: c.description || fallback?.subtitle || 'Engineered for comfort and uniform standards.',
-              image: c.image_url || fallback?.image || '/cdn/shop/files/wv502-black-kids_1_1_1_554340d2-d58b-45d0-aa0a-165b3798e5c8-1gswyvf.v_1786513108_width_1200.jpg',
+              image: c.image_url || fallback?.image || '/images/products/school-shoes-black-dlx.jpg',
               tag: c.badge || fallback?.tag || 'Uniform Approved',
               href: `/collections/${c.slug}`,
               features: fallback?.features || ['Cushioned Insole', 'Anti-Slip Sole'],

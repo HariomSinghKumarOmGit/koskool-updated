@@ -43,15 +43,17 @@ export default function PopularSchoolPicks() {
     { id: 'all', label: 'All Picks' },
     ...(dynamicCategories.length > 0
       ? dynamicCategories
-          .filter((c) => c.is_active !== false)
+          .filter(
+            (c) =>
+              c.is_active !== false &&
+              !['bags', 'accessories', 'sandals'].includes(c.slug)
+          )
           .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
           .map((c) => ({ id: c.slug, label: c.name }))
       : [
           { id: 'school-shoes', label: 'School Uniform Shoes' },
           { id: 'sports-shoes', label: 'PT & Sports Shoes' },
           { id: 'fabric-shoes', label: 'Fabric & Canvas Shoes' },
-          { id: 'bags', label: 'School Backpacks' },
-          { id: 'accessories', label: 'Student Accessories' },
         ]),
   ];
 
@@ -130,7 +132,7 @@ export default function PopularSchoolPicks() {
             Popular School Picks
           </h2>
           <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-            The most sought-after school shoes, drill canvas, sports trainers, and classroom essentials across India.
+            The most sought-after school shoes, drill canvas, and sports trainers for school-going kids across India.
           </p>
         </div>
 
