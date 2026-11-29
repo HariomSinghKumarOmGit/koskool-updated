@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Star, ShoppingCart, Check } from 'lucide-react';
+import { Star, ShoppingCart, Check, ArrowRight } from 'lucide-react';
 import { Product, PRODUCTS } from '@/data/products';
 import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { useCart } from '@/context/CartContext';
@@ -191,16 +191,11 @@ export default function BannerSectionShowcase() {
 
         return (
           <section key={section.id} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            {/* 1. Footer Banner Card (Responsive Portrait on Mobile, Landscape on PC) */}
-            {section.title && (
-              <h2 className="text-lg sm:text-2xl font-black text-navy-950 tracking-tight mb-3 sm:mb-4">
-                {section.title}
-              </h2>
-            )}
-            <div className="w-full rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
+            {/* 1. Creative Banner Card (Same Images + Editorial Overlay & Motion) */}
+            <div className="group relative w-full rounded-2xl sm:rounded-3xl overflow-hidden border border-gray-200/80 shadow-md hover:shadow-xl transition-all duration-500">
               <Link
-                href={section.bannerLink || '#'}
-                className="block relative aspect-[1000/1250] sm:aspect-[5760/2345] w-full"
+                href={section.bannerLink || '/collections/school-shoes'}
+                className="block relative aspect-[1000/1250] sm:aspect-[5760/2345] w-full overflow-hidden"
                 title={section.bannerAlt || section.title}
               >
                 <picture className="w-full h-full block">
@@ -208,10 +203,41 @@ export default function BannerSectionShowcase() {
                   <img
                     src={section.bannerDesktop}
                     alt={section.bannerAlt || section.title}
-                    className="w-full h-full object-cover object-center"
+                    className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-105"
                     loading="lazy"
                   />
                 </picture>
+
+                {/* Creative Gradient & Accent Frame */}
+                <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-950/35 to-transparent sm:bg-gradient-to-r sm:from-navy-950/85 sm:via-navy-950/40 sm:to-transparent" />
+                <div className="absolute top-4 right-4 sm:top-6 sm:right-6 hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-[10px] font-bold uppercase tracking-widest">
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
+                  <span>KOSKOOL Official</span>
+                </div>
+
+                {/* Main Text, Sub Text & CTA */}
+                <div className="absolute inset-0 flex items-end sm:items-center p-5 sm:p-10 lg:p-14">
+                  <div className="max-w-lg space-y-2.5 sm:space-y-3.5">
+                    <span className="inline-block text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.2em] text-brand-400">
+                      Aaao School Chale Hum
+                    </span>
+
+                    <h2 className="text-xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight leading-tight drop-shadow-md">
+                      {section.title || 'KOSKOOL School Collection'}
+                    </h2>
+
+                    <p className="text-xs sm:text-sm text-gray-200 font-medium leading-relaxed max-w-md drop-shadow">
+                      Engineered for daily assembly, playground grip, and all-day comfort across every school grade.
+                    </p>
+
+                    <div className="pt-1">
+                      <span className="inline-flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-white text-navy-950 group-hover:bg-brand-600 group-hover:text-white text-xs sm:text-sm font-bold shadow-lg transition-colors duration-300">
+                        <span>Explore Collection</span>
+                        <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform duration-300 group-hover:translate-x-1" />
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </Link>
             </div>
 

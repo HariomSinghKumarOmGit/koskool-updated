@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import HeroSkeleton from './HeroSkeleton';
 import {
   getHeroSlides,
@@ -133,15 +133,11 @@ export default function HeroSlideshow() {
         {slides.map((slide, idx) => (
           <div
             key={slide.id}
-            className={`absolute inset-0 transition-opacity duration-500 ease-in-out ${
+            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
               idx === activeIndex ? 'opacity-100 z-10 pointer-events-auto' : 'opacity-0 z-0 pointer-events-none'
             }`}
           >
-            <Link
-              href={slide.primaryCtaLink || '/collections/boys'}
-              className="block w-full h-full relative"
-              title={`View ${slide.title || 'Collection'}`}
-            >
+            <div className="block w-full h-full relative">
               <picture className="w-full h-full block">
                 <source
                   media="(max-width: 767px)"
@@ -149,8 +145,10 @@ export default function HeroSlideshow() {
                 />
                 <img
                   src={slide.desktopImage || fallbackImage}
-                  alt={slide.title || 'Hero Banner'}
-                  className="w-full h-full object-cover object-center"
+                  alt={slide.title || 'KOSKOOL Hero Banner'}
+                  className={`w-full h-full object-cover object-center transition-transform duration-[6000ms] ease-out ${
+                    idx === activeIndex ? 'scale-105' : 'scale-100'
+                  }`}
                   loading={idx === 0 ? 'eager' : 'lazy'}
                   onError={(e) => {
                     const target = e.currentTarget;
@@ -160,7 +158,56 @@ export default function HeroSlideshow() {
                   }}
                 />
               </picture>
-            </Link>
+
+              {/* Creative directional gradient overlays for crisp text contrast */}
+              <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-950/40 to-transparent sm:bg-gradient-to-r sm:from-navy-950/85 sm:via-navy-950/45 sm:to-transparent pointer-events-none" />
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(220,38,38,0.14),transparent_45%)] pointer-events-none" />
+
+              {/* Editorial Main Text, Sub Text & CTAs */}
+              <div className="absolute inset-0 flex items-end sm:items-center pb-12 sm:pb-0">
+                <div className="max-w-7xl mx-auto w-full px-5 sm:px-8 lg:px-12">
+                  <div className="max-w-xl space-y-3 sm:space-y-4">
+                    {slide.badge && (
+                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.18em] shadow-sm">
+                        <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
+                        <span>{slide.badge}</span>
+                      </div>
+                    )}
+
+                    {slide.title && (
+                      <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-[1.08] drop-shadow-md">
+                        {slide.title}
+                      </h1>
+                    )}
+
+                    {slide.subtitle && (
+                      <p className="text-xs sm:text-sm lg:text-base text-gray-200/95 font-medium leading-relaxed max-w-md drop-shadow">
+                        {slide.subtitle}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
+                      <Link
+                        href={slide.primaryCtaLink || '/collections/school-shoes'}
+                        className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-brand-600 hover:bg-brand-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-brand-600/30 hover:shadow-brand-500/40 transition-all hover:-translate-y-0.5"
+                      >
+                        <span>{slide.primaryCtaText || 'Shop School Shoes'}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+
+                      {slide.secondaryCtaText && slide.secondaryCtaLink && (
+                        <Link
+                          href={slide.secondaryCtaLink}
+                          className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 sm:py-3 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 text-white text-xs sm:text-sm font-bold transition-all"
+                        >
+                          <span>{slide.secondaryCtaText}</span>
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         ))}
 
