@@ -39,6 +39,7 @@ import {
   ExternalLink,
   Link2,
   ChevronDown,
+  Truck,
 } from 'lucide-react';
 import {
   getProducts,
@@ -55,6 +56,10 @@ import {
   ProductReview,
   getSavedColors,
   saveSavedColors,
+  getShippingSettings,
+  saveShippingSettings,
+  ShippingSettings,
+  DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
 import { Product, ColorVariant } from '@/data/products';
 import { SavedColor, DEFAULT_SAVED_COLORS, getColorHex, getColorStyle } from '@/data/colors';
@@ -87,6 +92,11 @@ export default function AdminProductsPage() {
   const [deleteCandidate, setDeleteCandidate] = useState<Product | null>(null);
   const [homeProductIds, setHomeProductIds] = useState<Set<string>>(new Set());
   const [toastNotification, setToastNotification] = useState<string | null>(null);
+
+  // Global Shipping Rules Modal & State
+  const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
+  const [isShippingModalOpen, setIsShippingModalOpen] = useState(false);
+  const [savingGlobalShipping, setSavingGlobalShipping] = useState(false);
 
   // Modal Tab & Custom Size State
   const [activeModalTab, setActiveModalTab] = useState<'basic' | 'colors' | 'reviews' | 'content' | 'sizes'>('basic');
@@ -123,6 +133,7 @@ export default function AdminProductsPage() {
     reviewCount: 100,
     additionalInfo: '',
     shippingInfo: '',
+    shippingCharge: null as number | null,
     features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
     images: [],
     description: '',
@@ -230,6 +241,44 @@ export default function AdminProductsPage() {
       window.removeEventListener('koskool_categories_updated', loadCategories);
     };
   }, []);
+
+  // Load Global Shipping Settings
+  useEffect(() => {
+    const loadShipping = () => {
+      getShippingSettings().then((s) => setShippingSettings(s)).catch(() => {});
+    };
+    loadShipping();
+    window.addEventListener('koskool_shipping_settings_updated', loadShipping);
+    return () => {
+      window.removeEventListener('koskool_shipping_settings_updated', loadShipping);
+    };
+  }, []);
+
+  const handleToggleGlobalShipping = async () => {
+    const next = { ...shippingSettings, shippingEnabled: !shippingSettings.shippingEnabled };
+    setShippingSettings(next);
+    await saveShippingSettings(next);
+    setToastNotification(
+      next.shippingEnabled
+        ? `Shipping charges turned ON (Default ₹${next.defaultShippingCharge} below ₹${next.freeShippingThreshold})`
+        : 'Shipping charges turned OFF (All orders ship FREE)'
+    );
+    setTimeout(() => setToastNotification(null), 3500);
+  };
+
+  const handleSaveGlobalShippingModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingGlobalShipping(true);
+    try {
+      const res = await saveShippingSettings(shippingSettings);
+      setShippingSettings(res.data);
+      setIsShippingModalOpen(false);
+      setToastNotification('Default shipping settings saved & live across storefront!');
+      setTimeout(() => setToastNotification(null), 3500);
+    } finally {
+      setSavingGlobalShipping(false);
+    }
+  };
 
   // Load Saved Colors Palette
   useEffect(() => {
@@ -366,6 +415,7 @@ export default function AdminProductsPage() {
       reviewCount: 100,
       additionalInfo: '',
       shippingInfo: '',
+      shippingCharge: null,
       features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
       images: ['/images/products/school-shoes-black-dlx.jpg'],
       description: 'Specially engineered for school uniform daily compliance and playground stamina.',
@@ -424,6 +474,10 @@ export default function AdminProductsPage() {
       reviewCount: p.reviewCount ?? 100,
       additionalInfo: p.additionalInfo || '',
       shippingInfo: p.shippingInfo || '',
+      shippingCharge:
+        p.shippingCharge !== undefined && p.shippingCharge !== null && Number.isFinite(Number(p.shippingCharge))
+          ? Number(p.shippingCharge)
+          : null,
       features: p.features || [],
       images: p.images && p.images.length > 0 ? p.images : [],
       description: p.description || '',
@@ -776,7 +830,11 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
         }
       }
     }
-    const payload = { ...formData, sizePrices: cleanedSizePrices };
+    const normalizedShippingCharge =
+      formData.shippingCharge === null || formData.shippingCharge === undefined || formData.shippingCharge === ''
+        ? null
+        : Math.max(0, Number(formData.shippingCharge) || 0);
+    const payload = { ...formData, sizePrices: cleanedSizePrices, shippingCharge: normalizedShippingCharge };
 
     let savedId = editingProduct?.id || '';
     let savedSlug = payload.slug || editingProduct?.slug || '';
@@ -927,7 +985,33 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleToggleGlobalShipping}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition border ${
+              shippingSettings.shippingEnabled
+                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300'
+            }`}
+            title="Click to quickly toggle store shipping ON or OFF"
+          >
+            <Truck className="w-4 h-4" />
+            <span>
+              {shippingSettings.shippingEnabled
+                ? `Shipping ON (₹${shippingSettings.defaultShippingCharge}${shippingSettings.freeShippingThreshold > 0 ? ` < ₹${shippingSettings.freeShippingThreshold}` : ''})`
+                : 'Shipping OFF (Free)'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsShippingModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-gray-50 text-navy-950 border border-gray-200 transition"
+          >
+            <span>Edit Default Shipping</span>
+          </button>
+
           <button
             onClick={() => setIsReorderingMode(!isReorderingMode)}
             className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition border ${
@@ -1167,6 +1251,25 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           </div>
                         );
                       })()}
+                      <div className="mt-1">
+                        {!shippingSettings.shippingEnabled ? (
+                          <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">
+                            Store Shipping OFF
+                          </span>
+                        ) : p.shippingCharge === 0 ? (
+                          <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Free Shipping (₹0)
+                          </span>
+                        ) : p.shippingCharge !== undefined && p.shippingCharge !== null ? (
+                          <span className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                            Shipping: ₹{p.shippingCharge}
+                          </span>
+                        ) : (
+                          <span className="inline-block text-[9px] font-semibold px-1.5 py-0.5 rounded bg-gray-50 text-gray-500 border border-gray-200">
+                            Default Shipping
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Status */}
@@ -1492,6 +1595,155 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                         (Inclusive of all taxes)
                       </span>
                     </div>
+                  </div>
+
+                  {/* Per-Product Shipping Charges (Default vs Custom Override) */}
+                  <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-black text-navy-950 flex items-center gap-1.5">
+                          <Truck className="w-4 h-4 text-brand-600" />
+                          <span>Product Shipping Charges</span>
+                        </label>
+                        <p className="text-[11px] text-gray-500">
+                          Uses store default shipping by default, or override with any custom fee (₹0 for Free Shipping, ₹100, etc.).
+                        </p>
+                      </div>
+
+                      <div className="inline-flex rounded-xl bg-white border border-gray-200 p-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setFormData({ ...formData, shippingCharge: null })}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                            formData.shippingCharge === null || formData.shippingCharge === undefined
+                              ? 'bg-navy-950 text-white shadow-xs'
+                              : 'text-gray-600 hover:text-navy-950'
+                          }`}
+                        >
+                          Use Default
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              shippingCharge:
+                                formData.shippingCharge !== null && formData.shippingCharge !== undefined
+                                  ? formData.shippingCharge
+                                  : shippingSettings.defaultShippingCharge,
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                            formData.shippingCharge !== null && formData.shippingCharge !== undefined
+                              ? 'bg-brand-600 text-white shadow-xs'
+                              : 'text-gray-600 hover:text-navy-950'
+                          }`}
+                        >
+                          Add / Override
+                        </button>
+                      </div>
+                    </div>
+
+                    {formData.shippingCharge === null || formData.shippingCharge === undefined ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs">
+                        <div className="text-gray-700 font-medium">
+                          {!shippingSettings.shippingEnabled ? (
+                            <span className="text-emerald-700 font-bold">
+                              Store-wide Shipping is OFF → Free Shipping (₹0)
+                            </span>
+                          ) : shippingSettings.freeShippingThreshold > 0 ? (
+                            <span>
+                              Default Rule Active: <strong>₹{shippingSettings.defaultShippingCharge}</strong> below ₹
+                              {shippingSettings.freeShippingThreshold} • <strong>FREE</strong> on ₹
+                              {shippingSettings.freeShippingThreshold}+
+                            </span>
+                          ) : (
+                            <span>
+                              Default Rule Active: <strong>₹{shippingSettings.defaultShippingCharge}</strong> flat shipping
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, shippingCharge: 0 })}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold"
+                          >
+                            Set Free (₹0)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormData({ ...formData, shippingCharge: 100 })}
+                            className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold"
+                          >
+                            Charge ₹100
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="flex-1 min-w-[160px]">
+                            <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                              Custom Shipping Charge (₹) — Enter 0 for Free
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={formData.shippingCharge}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  shippingCharge: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              className="w-full bg-white border border-gray-300 rounded-xl px-3.5 py-2 text-xs font-black text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-4">
+                            {[
+                              { label: 'Free (₹0)', value: 0 },
+                              { label: '₹50', value: 50 },
+                              { label: '₹100', value: 100 },
+                              { label: '₹150', value: 150 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, shippingCharge: preset.value })}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                                  Number(formData.shippingCharge) === preset.value
+                                    ? 'bg-navy-950 text-white border-navy-950'
+                                    : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setFormData({ ...formData, shippingCharge: null })}
+                              className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gray-100 hover:bg-gray-200 text-gray-600"
+                            >
+                              Reset Default
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] font-semibold text-gray-600">
+                          {Number(formData.shippingCharge) === 0 ? (
+                            <span className="text-emerald-700">
+                              ✓ Override Active: This product will always have FREE shipping (₹0) regardless of cart total.
+                            </span>
+                          ) : (
+                            <span className="text-blue-700">
+                              ✓ Override Active: ₹{Number(formData.shippingCharge)} shipping charge will apply when this product is ordered.
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Category, Gender, Closure Type */}
@@ -2583,6 +2835,145 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                     <span>{editingProduct ? 'Save Product Changes' : 'Create Product in Supabase'}</span>
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Global Default Shipping Settings Modal */}
+      {isShippingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-gray-200 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-brand-600" />
+                <h2 className="text-base font-black text-navy-950">Default Store Shipping Rules</h2>
+              </div>
+              <button onClick={() => setIsShippingModalOpen(false)} className="p-1.5 text-gray-400 hover:text-gray-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveGlobalShippingModal} className="space-y-4">
+              <div className="flex items-center justify-between p-3.5 rounded-2xl bg-gray-50 border border-gray-200">
+                <div>
+                  <span className="text-xs font-black text-navy-950 block">Enable Shipping Charges</span>
+                  <span className="text-[11px] text-gray-500">Turn OFF for store-wide Free Shipping</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShippingSettings({
+                      ...shippingSettings,
+                      shippingEnabled: !shippingSettings.shippingEnabled,
+                    })
+                  }
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition border ${
+                    shippingSettings.shippingEnabled
+                      ? 'bg-emerald-600 text-white border-emerald-700'
+                      : 'bg-gray-200 text-gray-700 border-gray-300'
+                  }`}
+                >
+                  {shippingSettings.shippingEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Default Shipping Charge (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={!shippingSettings.shippingEnabled}
+                  value={shippingSettings.defaultShippingCharge}
+                  onChange={(e) =>
+                    setShippingSettings({
+                      ...shippingSettings,
+                      defaultShippingCharge: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-black text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-50"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-1.5">
+                  {[0, 50, 100, 150].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      disabled={!shippingSettings.shippingEnabled}
+                      onClick={() => setShippingSettings({ ...shippingSettings, defaultShippingCharge: v })}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                        shippingSettings.defaultShippingCharge === v
+                          ? 'bg-navy-950 text-white border-navy-950'
+                          : 'bg-white text-gray-600 border-gray-200'
+                      }`}
+                    >
+                      {v === 0 ? 'Free (₹0)' : `₹${v}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-gray-700">
+                    Charge Shipping Below Order Amount (₹)
+                  </label>
+                  <button
+                    type="button"
+                    disabled={!shippingSettings.shippingEnabled}
+                    onClick={() =>
+                      setShippingSettings({
+                        ...shippingSettings,
+                        freeShippingThreshold: shippingSettings.freeShippingThreshold === 0 ? 500 : 0,
+                      })
+                    }
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                      shippingSettings.freeShippingThreshold === 0
+                        ? 'bg-brand-600 text-white border-brand-600'
+                        : 'bg-gray-100 text-gray-600 border-gray-300'
+                    }`}
+                  >
+                    {shippingSettings.freeShippingThreshold === 0 ? '✓ Always Charge' : 'Always Charge'}
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  disabled={!shippingSettings.shippingEnabled}
+                  value={shippingSettings.freeShippingThreshold}
+                  onChange={(e) =>
+                    setShippingSettings({
+                      ...shippingSettings,
+                      freeShippingThreshold: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-black text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-50"
+                />
+                <p className="text-[11px] text-gray-500 mt-1">
+                  {shippingSettings.freeShippingThreshold > 0
+                    ? `Orders below ₹${shippingSettings.freeShippingThreshold} pay ₹${shippingSettings.defaultShippingCharge}. Orders ≥ ₹${shippingSettings.freeShippingThreshold} ship FREE.`
+                    : `All orders pay ₹${shippingSettings.defaultShippingCharge} unless overridden per product.`}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsShippingModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingGlobalShipping}
+                  className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow flex items-center gap-1.5"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingGlobalShipping ? 'Saving...' : 'Save Shipping Rules'}</span>
+                </button>
               </div>
             </form>
           </div>

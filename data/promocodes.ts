@@ -1,10 +1,13 @@
 export interface PromoCode {
   id: string;
   code: string;
-  discountType: 'percentage' | 'fixed';
-  discountValue: number; // e.g. 10 for 10%, or 150 for ₹150
+  discountType: 'percentage' | 'fixed' | 'free_shipping';
+  discountValue: number; // e.g. 10 for 10%, or 150 for ₹150, or 0 for free_shipping
   minOrderValue: number; // minimum cart subtotal required
   maxDiscount?: number; // max cap for percentage discounts
+  freeShipping?: boolean; // true if coupon waives shipping charges
+  shippingScope?: 'all' | 'specific_products'; // 'all' = entire cart, 'specific_products' = selected product(s)
+  applicableProductIds?: string[]; // product IDs/slugs when shippingScope === 'specific_products'
   description: string;
   isActive: boolean;
   usageCount: number;

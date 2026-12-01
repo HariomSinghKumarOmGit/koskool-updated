@@ -13,13 +13,26 @@ import {
   RefreshCw,
   HardDrive,
   Users,
+  Truck,
+  Save,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import {
+  getShippingSettings,
+  saveShippingSettings,
+  ShippingSettings,
+  DEFAULT_SHIPPING_SETTINGS,
+} from '@/services/api';
 
 export default function AdminSettingsPage() {
   const [supabaseConnected, setSupabaseConnected] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+
+  // Global Shipping Settings
+  const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
+  const [savingShipping, setSavingShipping] = useState(false);
+  const [shippingSaved, setShippingSaved] = useState(false);
 
   const checkConnection = async () => {
     setChecking(true);
@@ -40,7 +53,30 @@ export default function AdminSettingsPage() {
 
   useEffect(() => {
     checkConnection();
+    getShippingSettings().then((s) => setShippingSettings(s)).catch(() => {});
   }, []);
+
+  const handleSaveShippingSettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setSavingShipping(true);
+    setShippingSaved(false);
+    try {
+      const res = await saveShippingSettings(shippingSettings);
+      setShippingSettings(res.data);
+      setShippingSaved(true);
+      setTimeout(() => setShippingSaved(false), 3000);
+    } finally {
+      setSavingShipping(false);
+    }
+  };
+
+  const handleToggleMasterShipping = async () => {
+    const next = { ...shippingSettings, shippingEnabled: !shippingSettings.shippingEnabled };
+    setShippingSettings(next);
+    await saveShippingSettings(next);
+    setShippingSaved(true);
+    setTimeout(() => setShippingSaved(false), 2500);
+  };
 
   const handleCopySql = () => {
     navigator.clipboard.writeText(`-- KOSKOOL Supabase SQL Schema
@@ -58,6 +94,189 @@ export default function AdminSettingsPage() {
         <p className="text-xs text-gray-500">
           Manufacturing facility metadata, Supabase credentials, storage buckets, and database sync.
         </p>
+      </div>
+
+      {/* Global Shipping Charges & Default Rules */}
+      <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
+                Default Store Shipping Charges
+              </h2>
+              <p className="text-xs text-gray-500">
+                Turn shipping ON/OFF globally and set default shipping fee below a minimum order amount. Individual products can still override this.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleMasterShipping}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition cursor-pointer shadow-sm border ${
+              shippingSettings.shippingEnabled
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                : 'bg-gray-100 hover:bg-gray-200 text-gray-700 border-gray-300'
+            }`}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                shippingSettings.shippingEnabled ? 'bg-white' : 'bg-gray-400'
+              }`}
+            />
+            <span>
+              {shippingSettings.shippingEnabled ? 'Shipping Charges: ON' : 'Shipping Charges: OFF (Free)'}
+            </span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveShippingSettings} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Default Shipping Charge */}
+            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-2">
+              <label className="block text-xs font-bold text-gray-700">
+                Default Shipping Charge (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                disabled={!shippingSettings.shippingEnabled}
+                value={shippingSettings.defaultShippingCharge}
+                onChange={(e) =>
+                  setShippingSettings({
+                    ...shippingSettings,
+                    defaultShippingCharge: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm font-black text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-50"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] text-gray-400 font-bold">Quick:</span>
+                {[0, 40, 50, 100, 150].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    disabled={!shippingSettings.shippingEnabled}
+                    onClick={() => setShippingSettings({ ...shippingSettings, defaultShippingCharge: amt })}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                      shippingSettings.defaultShippingCharge === amt
+                        ? 'bg-navy-950 text-white border-navy-950'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'
+                    } disabled:opacity-40`}
+                  >
+                    {amt === 0 ? '₹0 (Free)' : `₹${amt}`}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-500">
+                Charged when order subtotal is below the free-shipping threshold (unless overridden per product).
+              </p>
+            </div>
+
+            {/* Free Shipping Below Threshold */}
+            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-bold text-gray-700">
+                  Charge Shipping Below Order Amount (₹)
+                </label>
+                <button
+                  type="button"
+                  disabled={!shippingSettings.shippingEnabled}
+                  onClick={() =>
+                    setShippingSettings({
+                      ...shippingSettings,
+                      freeShippingThreshold: shippingSettings.freeShippingThreshold === 0 ? 500 : 0,
+                    })
+                  }
+                  className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold border transition ${
+                    shippingSettings.freeShippingThreshold === 0
+                      ? 'bg-brand-600 text-white border-brand-600'
+                      : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-100'
+                  } disabled:opacity-40`}
+                >
+                  {shippingSettings.freeShippingThreshold === 0 ? '✓ Always Charge' : 'Always Charge'}
+                </button>
+              </div>
+              <input
+                type="number"
+                min={0}
+                disabled={!shippingSettings.shippingEnabled}
+                value={shippingSettings.freeShippingThreshold}
+                onChange={(e) =>
+                  setShippingSettings({
+                    ...shippingSettings,
+                    freeShippingThreshold: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm font-black text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 disabled:opacity-50"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] text-gray-400 font-bold">Quick:</span>
+                {[0, 399, 500, 799, 999].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    disabled={!shippingSettings.shippingEnabled}
+                    onClick={() => setShippingSettings({ ...shippingSettings, freeShippingThreshold: amt })}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                      shippingSettings.freeShippingThreshold === amt
+                        ? 'bg-navy-950 text-white border-navy-950'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'
+                    } disabled:opacity-40`}
+                  >
+                    {amt === 0 ? 'No Free Limit' : `₹${amt}`}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-500">
+                {shippingSettings.freeShippingThreshold > 0
+                  ? `Orders ≥ ₹${shippingSettings.freeShippingThreshold} ship FREE. Orders below ₹${shippingSettings.freeShippingThreshold} pay ₹${shippingSettings.defaultShippingCharge}.`
+                  : `All orders pay ₹${shippingSettings.defaultShippingCharge} shipping (set > 0 for free shipping above an amount).`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <div className="text-xs font-semibold text-gray-600 bg-blue-50/70 border border-blue-100 px-3.5 py-2 rounded-xl">
+              {!shippingSettings.shippingEnabled ? (
+                <span className="text-emerald-700 font-bold">
+                  Active Rule: Shipping is OFF — all products ship FREE (₹0) across the store.
+                </span>
+              ) : shippingSettings.freeShippingThreshold > 0 ? (
+                <span>
+                  Active Rule: <strong>₹{shippingSettings.defaultShippingCharge}</strong> shipping on orders below{' '}
+                  <strong>₹{shippingSettings.freeShippingThreshold}</strong> • <strong>FREE</strong> on ₹
+                  {shippingSettings.freeShippingThreshold}+ (unless overridden per product).
+                </span>
+              ) : (
+                <span>
+                  Active Rule: <strong>₹{shippingSettings.defaultShippingCharge}</strong> flat shipping on all orders
+                  (unless overridden per product).
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              {shippingSaved && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                  <Check className="w-4 h-4" />
+                  Saved!
+                </span>
+              )}
+              <button
+                type="submit"
+                disabled={savingShipping}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow transition disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingShipping ? 'Saving...' : 'Save Shipping Rules'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

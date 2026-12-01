@@ -44,6 +44,8 @@ export interface Product {
   categoryOptions?: string[];
   additionalInfo?: string;
   shippingInfo?: string;
+  /** null/undefined = use store default shipping rule; 0 = free shipping; >0 = custom flat charge */
+  shippingCharge?: number | null;
   capacity?: string;
   images: string[];
   rating: number;

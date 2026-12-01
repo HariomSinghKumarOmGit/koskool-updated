@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS public.products (
     description TEXT,
     additional_info TEXT,
     shipping_info TEXT,
+    shipping_charge NUMERIC(10, 2) DEFAULT NULL,
     color_variants JSONB DEFAULT '[]'::jsonb,
     category_options TEXT[] DEFAULT '{}',
     material TEXT,
@@ -129,10 +130,13 @@ CREATE TABLE IF NOT EXISTS public.promo_codes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     code VARCHAR(50) UNIQUE NOT NULL,
     description TEXT,
-    discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percentage', 'fixed')),
-    discount_value NUMERIC(10, 2) NOT NULL, -- e.g. 10, 20, 50 (%) or 10, 20, 100 (₹)
+    discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percentage', 'fixed', 'free_shipping')),
+    discount_value NUMERIC(10, 2) NOT NULL DEFAULT 0, -- e.g. 10, 20, 50 (%) or 10, 20, 100 (₹)
     min_order_amount NUMERIC(10, 2) DEFAULT 0,
     max_discount_amount NUMERIC(10, 2),
+    free_shipping BOOLEAN DEFAULT false,
+    shipping_scope VARCHAR(30) DEFAULT 'all' CHECK (shipping_scope IN ('all', 'specific_products')),
+    applicable_product_ids TEXT[] DEFAULT '{}',
     usage_limit INT,
     usage_count INT DEFAULT 0,
     is_active BOOLEAN DEFAULT true,
@@ -165,6 +169,8 @@ CREATE TABLE IF NOT EXISTS public.orders (
     total_amount NUMERIC(10, 2) NOT NULL,
     payment_method VARCHAR(50) DEFAULT 'cod',
     payment_status VARCHAR(50) DEFAULT 'Pending',
+    razorpay_order_id VARCHAR(100),
+    razorpay_payment_id VARCHAR(100),
     status VARCHAR(50) DEFAULT 'Order Placed',
     tracking_id VARCHAR(100),
     courier_name VARCHAR(100),
@@ -179,6 +185,8 @@ ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS billing_address JSONB;
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS latitude NUMERIC(10, 7);
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS longitude NUMERIC(10, 7);
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS payment_status VARCHAR(50) DEFAULT 'Pending';
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_order_id VARCHAR(100);
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS razorpay_payment_id VARCHAR(100);
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS tracking_id VARCHAR(100);
 ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS courier_name VARCHAR(100);
 

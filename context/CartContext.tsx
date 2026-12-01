@@ -4,7 +4,21 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef 
 import { useRouter } from 'next/navigation';
 import { Product, PRODUCTS, getProductPriceForSize } from '@/data/products';
 import { PromoCode, INITIAL_PROMO_CODES } from '@/data/promocodes';
-import { getPromoCodes } from '@/services/api';
+import {
+  getPromoCodes,
+  getShippingSettings,
+  getCachedShippingSettings,
+  ShippingSettings,
+  DEFAULT_SHIPPING_SETTINGS,
+} from '@/services/api';
+import {
+  calculateCartShipping,
+  ShippingCalculationResult,
+  promoGrantsFreeShipping,
+  getPromoShippingScope,
+  getPromoApplicableProductIds,
+  itemMatchesProductIds,
+} from '@/lib/shipping';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 
@@ -27,6 +41,10 @@ interface CartContextType {
   shippingCost: number;
   finalTotal: number;
   freeShippingThreshold: number;
+  defaultShippingCharge: number;
+  shippingEnabled: boolean;
+  shippingSettings: ShippingSettings;
+  shippingDetails: ShippingCalculationResult;
   isCartDrawerOpen: boolean;
   openCartDrawer: () => void;
   closeCartDrawer: () => void;
@@ -52,6 +70,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>(INITIAL_PROMO_CODES);
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
+  const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
 
   const isInitializedRef = useRef(false);
   const lastSyncedUserRef = useRef<string | null>(null);
@@ -75,13 +94,23 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
               ? Number(p.min_order_amount)
               : Number(p.minOrderValue || 0);
 
+            const discType = (p.discount_type || p.discountType || 'percentage') as 'percentage' | 'fixed' | 'free_shipping';
+            const freeShip = Boolean(p.free_shipping ?? p.freeShipping ?? discType === 'free_shipping');
+            const applicableIds = Array.isArray(p.applicable_product_ids ?? p.applicableProductIds)
+              ? (p.applicable_product_ids ?? p.applicableProductIds).map((x: any) => String(x))
+              : [];
+            const shipScope = (p.shipping_scope || p.shippingScope || (applicableIds.length > 0 ? 'specific_products' : 'all')) as 'all' | 'specific_products';
+
             return {
               id: p.id || `pr-${Math.random()}`,
               code: (p.code || '').toUpperCase().trim(),
-              discountType: (p.discount_type || p.discountType || 'percentage') as 'percentage' | 'fixed',
-              discountValue: Number(p.discount_value !== undefined ? p.discount_value : p.discountValue || 10),
+              discountType: discType,
+              discountValue: discType === 'free_shipping' ? 0 : Number(p.discount_value !== undefined ? p.discount_value : p.discountValue || 10),
               minOrderValue: minVal,
               maxDiscount: maxCap,
+              freeShipping: freeShip,
+              shippingScope: shipScope,
+              applicableProductIds: applicableIds,
               description: p.description || '',
               isActive: p.is_active !== undefined ? Boolean(p.is_active) : (p.isActive !== undefined ? Boolean(p.isActive) : true),
               usageCount: Number(p.usage_count || p.usageCount || 0),
@@ -94,12 +123,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (standardCache) {
         const parsed = JSON.parse(standardCache);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: any) => ({
-            ...p,
-            code: (p.code || '').toUpperCase().trim(),
-            minOrderValue: Number(p.minOrderValue || p.min_order_amount || 0),
-            maxDiscount: p.maxDiscount && Number(p.maxDiscount) > 0 ? Number(p.maxDiscount) : undefined,
-          }));
+          return parsed.map((p: any) => {
+            const discType = (p.discountType || p.discount_type || 'percentage') as 'percentage' | 'fixed' | 'free_shipping';
+            const applicableIds = Array.isArray(p.applicableProductIds ?? p.applicable_product_ids)
+              ? (p.applicableProductIds ?? p.applicable_product_ids).map((x: any) => String(x))
+              : [];
+            return {
+              ...p,
+              code: (p.code || '').toUpperCase().trim(),
+              discountType: discType,
+              minOrderValue: Number(p.minOrderValue || p.min_order_amount || 0),
+              maxDiscount: p.maxDiscount && Number(p.maxDiscount) > 0 ? Number(p.maxDiscount) : undefined,
+              freeShipping: Boolean(p.freeShipping ?? p.free_shipping ?? discType === 'free_shipping'),
+              shippingScope: (p.shippingScope || p.shipping_scope || (applicableIds.length > 0 ? 'specific_products' : 'all')) as 'all' | 'specific_products',
+              applicableProductIds: applicableIds,
+            };
+          });
         }
       }
     } catch {
@@ -142,6 +181,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
 
+    // Also load shipping settings (cached immediately + live from Supabase)
+    setShippingSettings(getCachedShippingSettings());
+    getShippingSettings()
+      .then((s) => setShippingSettings(s))
+      .catch(() => {});
+
     // Also fetch latest promo codes directly from API / Supabase
     getPromoCodes().then((dbPromos) => {
       if (dbPromos && dbPromos.length > 0) {
@@ -149,9 +194,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           id: p.id,
           code: p.code.toUpperCase().trim(),
           discountType: p.discount_type,
-          discountValue: Number(p.discount_value),
+          discountValue: p.discount_type === 'free_shipping' ? 0 : Number(p.discount_value),
           minOrderValue: Number(p.min_order_amount || 0),
           maxDiscount: p.max_discount_amount && Number(p.max_discount_amount) > 0 ? Number(p.max_discount_amount) : undefined,
+          freeShipping: Boolean(p.free_shipping || p.discount_type === 'free_shipping'),
+          shippingScope: p.shipping_scope || ((p.applicable_product_ids && p.applicable_product_ids.length > 0) ? 'specific_products' : 'all'),
+          applicableProductIds: Array.isArray(p.applicable_product_ids) ? p.applicable_product_ids : [],
           description: p.description || '',
           isActive: Boolean(p.is_active),
           usageCount: Number(p.usage_count || 0),
@@ -169,14 +217,55 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setPromoCodes(fresh);
     };
 
+    const handleShippingSync = () => {
+      setShippingSettings(getCachedShippingSettings());
+    };
+
+    const handleProductShippingSync = () => {
+      try {
+        const overridesRaw = localStorage.getItem('koskool_product_shipping_overrides_v1');
+        const overrides = overridesRaw ? JSON.parse(overridesRaw) : null;
+        const productsRaw = localStorage.getItem('koskool_products_cache');
+        const cachedProducts: Product[] = productsRaw ? JSON.parse(productsRaw) : [];
+        if (overrides || cachedProducts.length > 0) {
+          setItems((prev) =>
+            prev.map((item) => {
+              const latestProd = cachedProducts.find((p) => p.id === item.product.id);
+              const nextShipping =
+                overrides && Object.prototype.hasOwnProperty.call(overrides, item.product.id)
+                  ? overrides[item.product.id]
+                  : latestProd?.shippingCharge !== undefined
+                  ? latestProd.shippingCharge
+                  : item.product.shippingCharge;
+              if (nextShipping === item.product.shippingCharge) return item;
+              return {
+                ...item,
+                product: { ...item.product, shippingCharge: nextShipping },
+              };
+            })
+          );
+        }
+      } catch {
+        // ignore
+      }
+    };
+
     window.addEventListener('koskool_promos_updated', handlePromosSync);
+    window.addEventListener('koskool_shipping_settings_updated', handleShippingSync);
+    window.addEventListener('koskool_products_updated', handleProductShippingSync);
     window.addEventListener('koskool_data_updated', handlePromosSync);
+    window.addEventListener('koskool_data_updated', handleShippingSync);
     window.addEventListener('storage', handlePromosSync);
+    window.addEventListener('storage', handleShippingSync);
 
     return () => {
       window.removeEventListener('koskool_promos_updated', handlePromosSync);
+      window.removeEventListener('koskool_shipping_settings_updated', handleShippingSync);
+      window.removeEventListener('koskool_products_updated', handleProductShippingSync);
       window.removeEventListener('koskool_data_updated', handlePromosSync);
+      window.removeEventListener('koskool_data_updated', handleShippingSync);
       window.removeEventListener('storage', handlePromosSync);
+      window.removeEventListener('storage', handleShippingSync);
     };
   }, []);
 
@@ -248,6 +337,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         discount_value: p.discountValue,
         min_order_amount: p.minOrderValue,
         max_discount_amount: p.maxDiscount,
+        free_shipping: Boolean(p.freeShipping || p.discountType === 'free_shipping'),
+        shipping_scope: p.shippingScope || 'all',
+        applicable_product_ids: p.applicableProductIds || [],
         is_active: p.isActive,
         usage_count: p.usageCount,
       }));
@@ -352,7 +444,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     () => items.reduce((acc, item) => acc + getProductPriceForSize(item.product, item.selectedSize) * item.quantity, 0),
     [items]
   );
-  const freeShippingThreshold = 500;
+  const freeShippingThreshold = shippingSettings.freeShippingThreshold;
+  const defaultShippingCharge = shippingSettings.defaultShippingCharge;
+  const shippingEnabled = shippingSettings.shippingEnabled;
 
   // Calculate discount dynamically based on applied promo code and subtotal
   const discountAmount = useMemo(() => {
@@ -361,6 +455,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (minVal > 0 && subtotal < minVal) return 0;
 
     const discType = appliedPromo.discountType || (appliedPromo as any).discount_type;
+    if (discType === 'free_shipping') return 0;
+
     const discVal = Number(appliedPromo.discountValue ?? (appliedPromo as any).discount_value ?? 0);
     const maxCap = appliedPromo.maxDiscount ?? (appliedPromo as any).max_discount_amount;
 
@@ -378,10 +474,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return Math.max(0, Math.min(discount, subtotal));
   }, [appliedPromo, subtotal]);
 
-  const shippingCost = useMemo(() => {
-    if (subtotal === 0) return 0;
-    return subtotal >= freeShippingThreshold ? 0 : 100;
-  }, [subtotal, freeShippingThreshold]);
+  const shippingDetails = useMemo(() => {
+    return calculateCartShipping(items, subtotal, shippingSettings, appliedPromo);
+  }, [items, subtotal, shippingSettings, appliedPromo]);
+
+  const shippingCost = shippingDetails.shippingCost;
 
   const finalTotal = useMemo(() => {
     return Math.max(0, subtotal - discountAmount + shippingCost);
@@ -415,9 +512,33 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const discType = found.discountType || (found as any).discount_type;
+    const grantsFreeShip = promoGrantsFreeShipping(found);
+    const scope = getPromoShippingScope(found);
+    const targetIds = getPromoApplicableProductIds(found);
+
+    if (grantsFreeShip && scope === 'specific_products' && targetIds.length > 0) {
+      const hasMatchingItem = items.some((item) => itemMatchesProductIds(item.product, targetIds));
+      if (!hasMatchingItem && discType === 'free_shipping') {
+        return {
+          success: false,
+          message: `Coupon "${found.code}" gives free shipping only on selected product(s). Add the eligible product to your cart to apply it.`,
+        };
+      }
+    }
+
     setAppliedPromo(found);
 
-    const discType = found.discountType || (found as any).discount_type;
+    if (discType === 'free_shipping') {
+      return {
+        success: true,
+        message:
+          scope === 'specific_products' && targetIds.length > 0
+            ? `Promo code "${found.code}" applied! Free shipping unlocked for the selected product(s).`
+            : `Promo code "${found.code}" applied! Free shipping unlocked on your order.`,
+      };
+    }
+
     const discVal = Number(found.discountValue ?? (found as any).discount_value ?? 0);
     const maxCap = found.maxDiscount ?? (found as any).max_discount_amount;
 
@@ -432,12 +553,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
 
     const maxCapInfo = maxCap && Number(maxCap) > 0 ? ` (Max Cap: ₹${maxCap})` : '';
+    const freeShipText = grantsFreeShip ? ' + Free Shipping' : '';
 
     return {
       success: true,
       message: `Promo code "${found.code}" applied! You saved ₹${sampleDiscount} (${
         discType === 'percentage' ? `${discVal}% OFF` : `₹${discVal} Flat OFF`
-      }${maxCapInfo}).`,
+      }${maxCapInfo}${freeShipText}).`,
     };
   };
 
@@ -507,6 +629,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         shippingCost,
         finalTotal,
         freeShippingThreshold,
+        defaultShippingCharge,
+        shippingEnabled,
+        shippingSettings,
+        shippingDetails,
         isCartDrawerOpen: false,
         openCartDrawer: () => {
           setAppliedPromo(null);

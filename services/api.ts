@@ -2,8 +2,14 @@ import { supabase } from '@/lib/supabase';
 import { PRODUCTS, Product, getProductsByCollection } from '@/data/products';
 import { ProductReview, DEFAULT_PRODUCT_REVIEWS, generateSeedReviewsForProduct } from '@/data/defaultReviews';
 import { SavedColor, DEFAULT_SAVED_COLORS, registerCustomColors } from '@/data/colors';
+import {
+  ShippingSettings,
+  DEFAULT_SHIPPING_SETTINGS,
+  normalizeProductShippingCharge,
+} from '@/lib/shipping';
 
-export type { ProductReview };
+export type { ProductReview, ShippingSettings };
+export { DEFAULT_SHIPPING_SETTINGS };
 
 export interface Category {
   id: string;
@@ -38,10 +44,13 @@ export interface PromoCode {
   id: string;
   code: string;
   description: string;
-  discount_type: 'percentage' | 'fixed';
-  discount_value: number; // e.g. 10%, 20%, 50% or ₹10, ₹20, ₹100
+  discount_type: 'percentage' | 'fixed' | 'free_shipping';
+  discount_value: number; // e.g. 10%, 20%, 50% or ₹10, ₹20, ₹100 (0 for free_shipping)
   min_order_amount: number;
   max_discount_amount?: number;
+  free_shipping?: boolean;
+  shipping_scope?: 'all' | 'specific_products';
+  applicable_product_ids?: string[];
   usage_limit?: number;
   usage_count: number;
   is_active: boolean;
@@ -127,6 +136,8 @@ export interface Order {
   total_amount: number;
   payment_method: string;
   payment_status: 'Pending' | 'Paid' | 'Failed';
+  razorpay_order_id?: string;
+  razorpay_payment_id?: string;
   status: OrderStatus;
   tracking_id?: string;
   courier_name?: string;
@@ -324,6 +335,178 @@ const DEFAULT_BANNERS: PromotionalBanner[] = [
 ];
 
 // ==========================================
+// 0. SHIPPING SETTINGS & OVERRIDES API
+// ==========================================
+const LOCAL_STORAGE_SHIPPING_SETTINGS_KEY = 'koskool_shipping_settings_v1';
+const LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY = 'koskool_product_shipping_overrides_v1';
+const LOCAL_STORAGE_PROMO_SHIPPING_RULES_KEY = 'koskool_promo_shipping_rules_v1';
+
+interface PromoShippingRuleMeta {
+  discount_type?: 'percentage' | 'fixed' | 'free_shipping';
+  free_shipping?: boolean;
+  shipping_scope?: 'all' | 'specific_products';
+  applicable_product_ids?: string[];
+  fallback_promo?: PromoCode;
+}
+
+export function getCachedShippingSettings(): ShippingSettings {
+  const raw = getCache<Partial<ShippingSettings>>(LOCAL_STORAGE_SHIPPING_SETTINGS_KEY, DEFAULT_SHIPPING_SETTINGS);
+  return {
+    shippingEnabled: raw?.shippingEnabled !== false,
+    defaultShippingCharge:
+      raw?.defaultShippingCharge !== undefined && Number.isFinite(Number(raw.defaultShippingCharge))
+        ? Math.max(0, Number(raw.defaultShippingCharge))
+        : DEFAULT_SHIPPING_SETTINGS.defaultShippingCharge,
+    freeShippingThreshold:
+      raw?.freeShippingThreshold !== undefined && Number.isFinite(Number(raw.freeShippingThreshold))
+        ? Math.max(0, Number(raw.freeShippingThreshold))
+        : DEFAULT_SHIPPING_SETTINGS.freeShippingThreshold,
+  };
+}
+
+export async function getShippingSettings(): Promise<ShippingSettings> {
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'shipping_settings')
+      .maybeSingle();
+
+    if (!error && data?.value && typeof data.value === 'object') {
+      const val = data.value as Partial<ShippingSettings>;
+      const normalized: ShippingSettings = {
+        shippingEnabled: val.shippingEnabled !== false,
+        defaultShippingCharge:
+          val.defaultShippingCharge !== undefined && Number.isFinite(Number(val.defaultShippingCharge))
+            ? Math.max(0, Number(val.defaultShippingCharge))
+            : DEFAULT_SHIPPING_SETTINGS.defaultShippingCharge,
+        freeShippingThreshold:
+          val.freeShippingThreshold !== undefined && Number.isFinite(Number(val.freeShippingThreshold))
+            ? Math.max(0, Number(val.freeShippingThreshold))
+            : DEFAULT_SHIPPING_SETTINGS.freeShippingThreshold,
+      };
+      setCache(LOCAL_STORAGE_SHIPPING_SETTINGS_KEY, normalized);
+      return normalized;
+    }
+  } catch (err) {
+    console.warn('getShippingSettings Supabase fallback:', err);
+  }
+
+  return getCachedShippingSettings();
+}
+
+export async function saveShippingSettings(settings: ShippingSettings): Promise<{ success: boolean; data: ShippingSettings }> {
+  const normalized: ShippingSettings = {
+    shippingEnabled: Boolean(settings.shippingEnabled),
+    defaultShippingCharge: Math.max(0, Number(settings.defaultShippingCharge) || 0),
+    freeShippingThreshold: Math.max(0, Number(settings.freeShippingThreshold) || 0),
+  };
+
+  setCache(LOCAL_STORAGE_SHIPPING_SETTINGS_KEY, normalized);
+
+  try {
+    await supabase.from('app_settings').upsert(
+      { key: 'shipping_settings', value: normalized, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  } catch (err) {
+    console.warn('saveShippingSettings Supabase error:', err);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('koskool_shipping_settings_updated', { detail: normalized }));
+  }
+  broadcastDataChange('shipping_settings');
+
+  return { success: true, data: normalized };
+}
+
+function getProductShippingOverridesCached(): Record<string, number | null> {
+  return getCache<Record<string, number | null>>(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, {});
+}
+
+async function syncProductShippingOverridesFromDb(): Promise<Record<string, number | null>> {
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'product_shipping_overrides')
+      .maybeSingle();
+
+    if (!error && data?.value && typeof data.value === 'object') {
+      const map = data.value as Record<string, number | null>;
+      setCache(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, map);
+      return map;
+    }
+  } catch {
+    // ignore
+  }
+  return getProductShippingOverridesCached();
+}
+
+async function saveProductShippingOverride(productId: string, shippingCharge: number | null) {
+  const current = await syncProductShippingOverridesFromDb();
+  const next = { ...current };
+  if (shippingCharge === null || shippingCharge === undefined) {
+    delete next[productId];
+  } else {
+    next[productId] = shippingCharge;
+  }
+  setCache(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, next);
+  try {
+    await supabase.from('app_settings').upsert(
+      { key: 'product_shipping_overrides', value: next, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function getPromoShippingRulesCached(): Record<string, PromoShippingRuleMeta> {
+  return getCache<Record<string, PromoShippingRuleMeta>>(LOCAL_STORAGE_PROMO_SHIPPING_RULES_KEY, {});
+}
+
+async function syncPromoShippingRulesFromDb(): Promise<Record<string, PromoShippingRuleMeta>> {
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'promo_shipping_rules')
+      .maybeSingle();
+
+    if (!error && data?.value && typeof data.value === 'object') {
+      const map = data.value as Record<string, PromoShippingRuleMeta>;
+      setCache(LOCAL_STORAGE_PROMO_SHIPPING_RULES_KEY, map);
+      return map;
+    }
+  } catch {
+    // ignore
+  }
+  return getPromoShippingRulesCached();
+}
+
+async function savePromoShippingRule(code: string, meta: PromoShippingRuleMeta | null) {
+  const cleanCode = code.toUpperCase().trim();
+  const current = await syncPromoShippingRulesFromDb();
+  const next = { ...current };
+  if (!meta) {
+    delete next[cleanCode];
+  } else {
+    next[cleanCode] = meta;
+  }
+  setCache(LOCAL_STORAGE_PROMO_SHIPPING_RULES_KEY, next);
+  try {
+    await supabase.from('app_settings').upsert(
+      { key: 'promo_shipping_rules', value: next, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+// ==========================================
 // 1. PRODUCTS API
 // ==========================================
 
@@ -331,6 +514,10 @@ export function formatDbProduct(item: any): Product {
   const price = Number(item.price);
   const originalPrice = Number(item.original_price ?? item.originalPrice ?? item.price);
   const discountPercent = item.discount_percent ?? item.discountPercent ?? (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : undefined);
+  const dbShippingCharge = normalizeProductShippingCharge(item.shipping_charge ?? item.shippingCharge);
+  const overrides = getProductShippingOverridesCached();
+  const hasOverride = Object.prototype.hasOwnProperty.call(overrides, item.id);
+  const shippingCharge = dbShippingCharge !== null ? dbShippingCharge : (hasOverride ? normalizeProductShippingCharge(overrides[item.id]) : null);
 
   return {
     id: item.id,
@@ -352,6 +539,7 @@ export function formatDbProduct(item: any): Product {
     categoryOptions: item.category_options ?? item.categoryOptions ?? undefined,
     additionalInfo: item.additional_info ?? item.additionalInfo ?? undefined,
     shippingInfo: item.shipping_info ?? item.shippingInfo ?? undefined,
+    shippingCharge,
     capacity: item.capacity,
     sizePrices: item.size_prices ?? item.sizePrices ?? PRODUCTS.find((p) => p.id === item.id || p.slug === item.slug)?.sizePrices,
     images: item.images && item.images.length > 0 ? item.images : ['/images/products/school-shoes-black-dlx.jpg'],
@@ -384,6 +572,7 @@ export async function getProductBySlugOrId(slugOrId: string): Promise<Product | 
 
   // 2. Fetch specific product from Supabase
   try {
+    await syncProductShippingOverridesFromDb();
     const { data, error } = await supabase
       .from('products')
       .select('*')
@@ -444,6 +633,7 @@ export async function getPreviewProducts(options?: {
   }
 
   try {
+    await syncProductShippingOverridesFromDb();
     let query = supabase
       .from('products')
       .select('id, slug, name, brand, price, original_price, discount_percent, gender, school_level, product_type, sizes, colours, primary_colour, images, rating, review_count, is_popular, is_new_arrival, in_stock, display_order')
@@ -524,6 +714,7 @@ export async function getAllCatalogProducts(): Promise<Product[]> {
   const localProducts = getCache<Product[]>(LOCAL_STORAGE_PRODUCTS_KEY, []);
 
   try {
+    await syncProductShippingOverridesFromDb();
     const { data, error } = await supabase
       .from('products')
       .select('*')
@@ -583,6 +774,7 @@ export async function getCollectionProducts(slug: string, options?: { limit?: nu
   const offset = (page - 1) * limit;
 
   try {
+    await syncProductShippingOverridesFromDb();
     let query = supabase.from('products').select('*', { count: 'exact' }).eq('is_active', true);
 
     if (slug === 'boys' || slug === 'girls' || slug === 'kids' || slug === 'unisex') {
@@ -632,6 +824,7 @@ export async function getProducts(params?: {
 
   // Attempt Supabase fetch
   try {
+    await syncProductShippingOverridesFromDb();
     let query = supabase.from('products').select('*', { count: 'exact' });
 
     if (params?.category && params.category !== 'all') {
@@ -769,6 +962,8 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   if (product.categoryOptions) dbPayload.category_options = product.categoryOptions;
   if (product.additionalInfo) dbPayload.additional_info = product.additionalInfo;
   if (product.shippingInfo) dbPayload.shipping_info = product.shippingInfo;
+  const normalizedShippingCharge = normalizeProductShippingCharge(product.shippingCharge);
+  if (normalizedShippingCharge !== null) dbPayload.shipping_charge = normalizedShippingCharge;
   if (normalizedSizePrices !== undefined) dbPayload.size_prices = normalizedSizePrices;
 
   // Try Supabase insert
@@ -783,6 +978,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
         delete fallbackPayload.category_options;
         delete fallbackPayload.additional_info;
         delete fallbackPayload.shipping_info;
+        delete fallbackPayload.shipping_charge;
         delete fallbackPayload.size_prices;
         await supabase.from('products').insert([fallbackPayload]);
       }
@@ -790,6 +986,8 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   } catch (err) {
     console.warn('Supabase product insert catch:', err);
   }
+
+  await saveProductShippingOverride(newId, normalizedShippingCharge);
 
   // Update local cache
   const cached = getCache<any[]>(LOCAL_STORAGE_PRODUCTS_KEY, [...PRODUCTS]);
@@ -814,6 +1012,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     categoryOptions: product.categoryOptions,
     additionalInfo: product.additionalInfo,
     shippingInfo: product.shippingInfo,
+    shippingCharge: normalizedShippingCharge,
     images: dbPayload.images,
     rating: Number(product.rating ?? 4.8),
     reviewCount: Number(product.reviewCount ?? 100),
@@ -865,6 +1064,9 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
     if (updates.categoryOptions !== undefined) dbUpdates.category_options = updates.categoryOptions;
     if (updates.additionalInfo !== undefined) dbUpdates.additional_info = updates.additionalInfo;
     if (updates.shippingInfo !== undefined) dbUpdates.shipping_info = updates.shippingInfo;
+    if (updates.shippingCharge !== undefined) {
+      dbUpdates.shipping_charge = normalizeProductShippingCharge(updates.shippingCharge);
+    }
     if (updates.is_active !== undefined) dbUpdates.is_active = updates.is_active;
     if (updates.display_order !== undefined) dbUpdates.display_order = updates.display_order;
 
@@ -877,6 +1079,7 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
         delete safeUpdates.category_options;
         delete safeUpdates.additional_info;
         delete safeUpdates.shipping_info;
+        delete safeUpdates.shipping_charge;
         delete safeUpdates.size_prices;
         await supabase.from('products').update(safeUpdates).eq('id', id);
       }
@@ -885,11 +1088,21 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
     // ignore
   }
 
+  if (updates.shippingCharge !== undefined) {
+    await saveProductShippingOverride(id, normalizeProductShippingCharge(updates.shippingCharge));
+  }
+
   // Update local cache
   const cached = getCache<any[]>(LOCAL_STORAGE_PRODUCTS_KEY, [...PRODUCTS]);
   const idx = cached.findIndex((p) => p.id === id);
   if (idx > -1) {
-    cached[idx] = { ...cached[idx], ...updates };
+    cached[idx] = {
+      ...cached[idx],
+      ...updates,
+      ...(updates.shippingCharge !== undefined
+        ? { shippingCharge: normalizeProductShippingCharge(updates.shippingCharge) }
+        : {}),
+    };
     setCache(LOCAL_STORAGE_PRODUCTS_KEY, cached);
   }
   invalidateProductCaches();
@@ -1165,6 +1378,9 @@ function syncPromoCodesAcrossStorage(promos: PromoCode[]) {
         discountValue: p.discount_value,
         minOrderValue: p.min_order_amount || 0,
         maxDiscount: p.max_discount_amount && Number(p.max_discount_amount) > 0 ? Number(p.max_discount_amount) : undefined,
+        freeShipping: Boolean(p.free_shipping || p.discount_type === 'free_shipping'),
+        shippingScope: p.shipping_scope || ((p.applicable_product_ids && p.applicable_product_ids.length > 0) ? 'specific_products' : 'all'),
+        applicableProductIds: Array.isArray(p.applicable_product_ids) ? p.applicable_product_ids : [],
         description: p.description,
         isActive: p.is_active,
         usageCount: p.usage_count || 0,
@@ -1179,10 +1395,35 @@ function syncPromoCodesAcrossStorage(promos: PromoCode[]) {
   broadcastDataChange('promos');
 }
 
+function mergePromoWithShippingRule(p: PromoCode, rules: Record<string, PromoShippingRuleMeta>): PromoCode {
+  const codeKey = (p.code || '').toUpperCase().trim();
+  const meta = rules[codeKey];
+  if (!meta) return p;
+
+  const isFreeShipOnly = meta.discount_type === 'free_shipping' || p.discount_type === 'free_shipping';
+  const freeShipping = Boolean(meta.free_shipping || isFreeShipOnly || p.free_shipping);
+  const applicableIds = Array.isArray(meta.applicable_product_ids)
+    ? meta.applicable_product_ids
+    : Array.isArray(p.applicable_product_ids)
+    ? p.applicable_product_ids
+    : [];
+  const scope = meta.shipping_scope || p.shipping_scope || (applicableIds.length > 0 ? 'specific_products' : 'all');
+
+  return {
+    ...p,
+    discount_type: isFreeShipOnly ? 'free_shipping' : (meta.discount_type || p.discount_type),
+    free_shipping: freeShipping,
+    shipping_scope: scope,
+    applicable_product_ids: applicableIds,
+  };
+}
+
 // ==========================================
 // 3. PROMO CODES / COUPONS API
 // ==========================================
 export async function getPromoCodes(): Promise<PromoCode[]> {
+  const rules = await syncPromoShippingRulesFromDb();
+
   try {
     const { data, error } = await supabase
       .from('promo_codes')
@@ -1190,34 +1431,58 @@ export async function getPromoCodes(): Promise<PromoCode[]> {
       .order('created_at', { ascending: false });
 
     if (!error && data && data.length > 0) {
-      syncPromoCodesAcrossStorage(data);
-      return data;
+      const mergedMap = new Map<string, PromoCode>();
+      for (const row of data) {
+        const merged = mergePromoWithShippingRule(row as PromoCode, rules);
+        mergedMap.set(merged.code.toUpperCase().trim(), merged);
+      }
+      // Also include any promos stored in fallback_promo if DB insert failed
+      for (const [codeKey, meta] of Object.entries(rules)) {
+        if (meta?.fallback_promo && !mergedMap.has(codeKey)) {
+          mergedMap.set(codeKey, mergePromoWithShippingRule(meta.fallback_promo, rules));
+        }
+      }
+      const finalList = Array.from(mergedMap.values());
+      syncPromoCodesAcrossStorage(finalList);
+      return finalList;
     }
   } catch {
     // ignore
   }
 
-  return getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
+  const localCached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
+  return localCached.map((p) => mergePromoWithShippingRule(p, rules));
 }
 
 export async function createPromoCode(promo: Partial<PromoCode>) {
   const code = (promo.code || `CODE${Date.now()}`).toUpperCase().trim();
   const minOrder = promo.min_order_amount !== undefined && promo.min_order_amount !== null ? Number(promo.min_order_amount) : 0;
   const maxCap = promo.max_discount_amount && Number(promo.max_discount_amount) > 0 ? Number(promo.max_discount_amount) : null;
+  const discountType = (promo.discount_type || 'percentage') as 'percentage' | 'fixed' | 'free_shipping';
+  const freeShipping = Boolean(promo.free_shipping || discountType === 'free_shipping');
+  const applicableProductIds = Array.isArray(promo.applicable_product_ids)
+    ? promo.applicable_product_ids.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  const shippingScope: 'all' | 'specific_products' =
+    promo.shipping_scope === 'specific_products' || applicableProductIds.length > 0 ? 'specific_products' : 'all';
 
   const dbPayload: any = {
     code,
-    description: promo.description || 'Promotional Discount',
-    discount_type: promo.discount_type || 'percentage',
-    discount_value: Number(promo.discount_value) || 0,
+    description: promo.description || (discountType === 'free_shipping' ? 'Free Shipping Coupon' : 'Promotional Discount'),
+    discount_type: discountType,
+    discount_value: discountType === 'free_shipping' ? 0 : (Number(promo.discount_value) || 0),
     min_order_amount: minOrder,
     max_discount_amount: maxCap,
+    free_shipping: freeShipping,
+    shipping_scope: shippingScope,
+    applicable_product_ids: applicableProductIds,
     usage_limit: promo.usage_limit || null,
     usage_count: promo.usage_count || 0,
     is_active: promo.is_active !== false,
   };
 
   let assignedId: string | undefined = undefined;
+  let insertedIntoDb = false;
 
   try {
     // Only pass id if it is a valid UUID, otherwise let Supabase generate UUID
@@ -1228,6 +1493,26 @@ export async function createPromoCode(promo: Partial<PromoCode>) {
     const { data, error } = await supabase.from('promo_codes').insert([insertData]).select().single();
     if (!error && data) {
       assignedId = data.id;
+      insertedIntoDb = true;
+    } else if (error) {
+      // Fallback for un-migrated promo_codes table (missing columns or CHECK constraint on discount_type)
+      const compatPayload: any = {
+        code,
+        description: dbPayload.description,
+        discount_type: discountType === 'free_shipping' ? 'fixed' : discountType,
+        discount_value: dbPayload.discount_value,
+        min_order_amount: minOrder,
+        max_discount_amount: maxCap,
+        usage_limit: promo.usage_limit || null,
+        usage_count: promo.usage_count || 0,
+        is_active: promo.is_active !== false,
+      };
+      if (promo.id && isUUID(promo.id)) compatPayload.id = promo.id;
+      const retry = await supabase.from('promo_codes').insert([compatPayload]).select().single();
+      if (!retry.error && retry.data) {
+        assignedId = retry.data.id;
+        insertedIntoDb = true;
+      }
     }
   } catch (err) {
     console.warn('Supabase insert failed, using fallback ID', err);
@@ -1239,6 +1524,16 @@ export async function createPromoCode(promo: Partial<PromoCode>) {
     max_discount_amount: maxCap ?? undefined,
   };
 
+  if (freeShipping || !insertedIntoDb) {
+    await savePromoShippingRule(code, {
+      discount_type: discountType,
+      free_shipping: freeShipping,
+      shipping_scope: shippingScope,
+      applicable_product_ids: applicableProductIds,
+      ...(!insertedIntoDb ? { fallback_promo: newPromo } : {}),
+    });
+  }
+
   const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
   const filtered = cached.filter((p) => p.code !== newPromo.code && p.id !== newPromo.id);
   filtered.unshift(newPromo);
@@ -1248,6 +1543,18 @@ export async function createPromoCode(promo: Partial<PromoCode>) {
 }
 
 export async function updatePromoCode(id: string, updates: Partial<PromoCode>) {
+  const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
+  const existing = cached.find((p) => p.id === id || (updates.code && p.code === updates.code.toUpperCase().trim()));
+  const merged = { ...existing, ...updates } as PromoCode;
+  const code = (merged.code || '').toUpperCase().trim();
+  const discountType = (merged.discount_type || 'percentage') as 'percentage' | 'fixed' | 'free_shipping';
+  const freeShipping = Boolean(merged.free_shipping || discountType === 'free_shipping');
+  const applicableProductIds = Array.isArray(merged.applicable_product_ids)
+    ? merged.applicable_product_ids.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  const shippingScope: 'all' | 'specific_products' =
+    merged.shipping_scope === 'specific_products' || applicableProductIds.length > 0 ? 'specific_products' : 'all';
+
   const dbUpdates: any = { ...updates };
   delete dbUpdates.id;
   if (dbUpdates.code) {
@@ -1259,24 +1566,63 @@ export async function updatePromoCode(id: string, updates: Partial<PromoCode>) {
   if (dbUpdates.max_discount_amount !== undefined) {
     dbUpdates.max_discount_amount = dbUpdates.max_discount_amount && Number(dbUpdates.max_discount_amount) > 0 ? Number(dbUpdates.max_discount_amount) : null;
   }
+  if (discountType === 'free_shipping') {
+    dbUpdates.discount_value = 0;
+  }
 
+  let dbUpdated = false;
   try {
+    let err: any = null;
     if (isUUID(id)) {
-      await supabase.from('promo_codes').update(dbUpdates).eq('id', id);
-    } else if (updates.code) {
-      await supabase.from('promo_codes').update(dbUpdates).eq('code', updates.code.toUpperCase().trim());
+      const res = await supabase.from('promo_codes').update(dbUpdates).eq('id', id);
+      err = res.error;
+    } else if (code) {
+      const res = await supabase.from('promo_codes').update(dbUpdates).eq('code', code);
+      err = res.error;
+    }
+    if (!err) {
+      dbUpdated = true;
+    } else {
+      const compatUpdates: any = { ...dbUpdates };
+      if (compatUpdates.discount_type === 'free_shipping') compatUpdates.discount_type = 'fixed';
+      delete compatUpdates.free_shipping;
+      delete compatUpdates.shipping_scope;
+      delete compatUpdates.applicable_product_ids;
+      if (isUUID(id)) {
+        const retry = await supabase.from('promo_codes').update(compatUpdates).eq('id', id);
+        if (!retry.error) dbUpdated = true;
+      } else if (code) {
+        const retry = await supabase.from('promo_codes').update(compatUpdates).eq('code', code);
+        if (!retry.error) dbUpdated = true;
+      }
     }
   } catch (err) {
     console.warn('Supabase update failed', err);
   }
 
-  const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
-  const idx = cached.findIndex((p) => p.id === id || (updates.code && p.code === updates.code.toUpperCase().trim()));
+  if (code) {
+    if (freeShipping) {
+      await savePromoShippingRule(code, {
+        discount_type: discountType,
+        free_shipping: freeShipping,
+        shipping_scope: shippingScope,
+        applicable_product_ids: applicableProductIds,
+        ...(!dbUpdated ? { fallback_promo: { ...merged, code, free_shipping: freeShipping, shipping_scope: shippingScope, applicable_product_ids: applicableProductIds } } : {}),
+      });
+    } else {
+      await savePromoShippingRule(code, null);
+    }
+  }
+
+  const idx = cached.findIndex((p) => p.id === id || (code && p.code === code));
   if (idx > -1) {
     cached[idx] = {
       ...cached[idx],
       ...updates,
-      max_discount_amount: dbUpdates.max_discount_amount ?? undefined,
+      free_shipping: freeShipping,
+      shipping_scope: shippingScope,
+      applicable_product_ids: applicableProductIds,
+      max_discount_amount: dbUpdates.max_discount_amount ?? cached[idx].max_discount_amount,
     };
     syncPromoCodesAcrossStorage(cached);
   }
@@ -1285,21 +1631,23 @@ export async function updatePromoCode(id: string, updates: Partial<PromoCode>) {
 }
 
 export async function deletePromoCode(id: string) {
+  const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
+  const target = cached.find((p) => p.id === id);
+
   try {
     if (isUUID(id)) {
       await supabase.from('promo_codes').delete().eq('id', id);
-    } else {
-      const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
-      const target = cached.find((p) => p.id === id);
-      if (target?.code) {
-        await supabase.from('promo_codes').delete().eq('code', target.code);
-      }
+    } else if (target?.code) {
+      await supabase.from('promo_codes').delete().eq('code', target.code);
     }
   } catch (err) {
     console.warn('Supabase delete failed', err);
   }
 
-  const cached = getCache<PromoCode[]>(LOCAL_STORAGE_PROMOS_KEY, DEFAULT_PROMO_CODES);
+  if (target?.code) {
+    await savePromoShippingRule(target.code, null);
+  }
+
   const filtered = cached.filter((p) => p.id !== id);
   syncPromoCodesAcrossStorage(filtered);
 
@@ -1333,7 +1681,9 @@ export async function validatePromoCode(
   }
 
   let calculatedDiscount = 0;
-  if (found.discount_type === 'percentage') {
+  if (found.discount_type === 'free_shipping') {
+    calculatedDiscount = 0;
+  } else if (found.discount_type === 'percentage') {
     calculatedDiscount = Math.round((subtotal * Number(found.discount_value)) / 100);
   } else {
     // Fixed amount (₹10, ₹20, ₹100, etc.)
@@ -1346,15 +1696,20 @@ export async function validatePromoCode(
   }
   calculatedDiscount = Math.max(0, Math.min(calculatedDiscount, subtotal));
 
+  const freeShipNote = found.free_shipping || found.discount_type === 'free_shipping' ? ' + Free Shipping' : '';
+
   return {
     valid: true,
     discount: calculatedDiscount,
     promo: found,
-    message: `Coupon "${found.code}" applied: ${
-      found.discount_type === 'percentage'
-        ? `${found.discount_value}% Off`
-        : `₹${found.discount_value} Flat Off`
-    }${maxCap ? ` (Max Cap: ₹${maxCap})` : ''}!`,
+    message:
+      found.discount_type === 'free_shipping'
+        ? `Coupon "${found.code}" applied: Free Shipping unlocked!`
+        : `Coupon "${found.code}" applied: ${
+            found.discount_type === 'percentage'
+              ? `${found.discount_value}% Off`
+              : `₹${found.discount_value} Flat Off`
+          }${maxCap ? ` (Max Cap: ₹${maxCap})` : ''}${freeShipNote}!`,
   };
 }
 
@@ -1900,12 +2255,17 @@ export async function createOrder(
   const orderId = `ord-${Date.now()}`;
   const now = new Date().toISOString();
 
+  const paymentNote =
+    orderPayload.razorpay_payment_id
+      ? `Payment verified via Razorpay (Payment ID: ${orderPayload.razorpay_payment_id}). `
+      : '';
+
   // Create initial tracking record
   const initialTracking: OrderTrackingUpdate = {
     id: `trk-${Date.now()}`,
     order_id: orderId,
     status: 'Pending',
-    notes: 'Order received and confirmed. Package queued for uniform quality inspection at Bawana facility.',
+    notes: `${paymentNote}Order received and confirmed. Package queued for uniform quality inspection at Bawana facility.`,
     update_time: now,
     created_at: now,
   };
@@ -1947,7 +2307,9 @@ export async function createOrder(
     shipping_cost: orderPayload.shipping_cost || 0,
     total_amount: orderPayload.total_amount || 0,
     payment_method: orderPayload.payment_method || 'cod',
-    payment_status: orderPayload.payment_method === 'cod' ? 'Pending' : 'Paid',
+    payment_status: orderPayload.payment_status || (orderPayload.payment_method === 'cod' ? 'Pending' : 'Paid'),
+    razorpay_order_id: orderPayload.razorpay_order_id,
+    razorpay_payment_id: orderPayload.razorpay_payment_id,
     status: 'Pending',
     tracking_notes: initialTracking.notes,
     tracking_history: [initialTracking],
@@ -1979,6 +2341,8 @@ export async function createOrder(
       total_amount: newOrder.total_amount,
       payment_method: newOrder.payment_method,
       payment_status: newOrder.payment_status,
+      ...(newOrder.razorpay_order_id ? { razorpay_order_id: newOrder.razorpay_order_id } : {}),
+      ...(newOrder.razorpay_payment_id ? { razorpay_payment_id: newOrder.razorpay_payment_id } : {}),
       status: newOrder.status,
       tracking_notes: newOrder.tracking_notes,
     };
@@ -1996,40 +2360,59 @@ export async function createOrder(
       initialTracking.order_id = fullInserted.id;
     } else if (fullErr) {
       console.warn('Orders insert full schema notice:', fullErr.message);
-      // Fallback: insert with core columns present in base orders table
-      const coreOrderPayload = {
-        order_number: newOrder.order_number,
-        user_id: newOrder.user_id,
-        customer_name: newOrder.customer_name,
-        customer_email: newOrder.customer_email,
-        customer_phone: newOrder.customer_phone,
-        delivery_address: newOrder.delivery_address,
-        city: newOrder.city,
-        state: newOrder.state,
-        pincode: newOrder.pincode,
-        items: newOrder.items,
-        subtotal: newOrder.subtotal,
-        discount_amount: newOrder.discount_amount,
-        promo_code: newOrder.promo_code || null,
-        shipping_cost: newOrder.shipping_cost,
-        total_amount: newOrder.total_amount,
-        payment_method: newOrder.payment_method,
-        status: newOrder.status,
-        tracking_notes: newOrder.tracking_notes,
-      };
-      const { data: coreInserted, error: coreErr } = await supabase
+      // Fallback 1: retry without optional razorpay_* columns if migration not yet applied
+      const withoutRazorpayPayload: Record<string, any> = { ...fullDbPayload };
+      delete withoutRazorpayPayload.razorpay_order_id;
+      delete withoutRazorpayPayload.razorpay_payment_id;
+
+      const { data: noRzpInserted, error: noRzpErr } = await supabase
         .from('orders')
-        .insert([coreOrderPayload])
+        .insert([withoutRazorpayPayload])
         .select()
         .single();
 
-      if (!coreErr && coreInserted) {
-        newOrder.id = coreInserted.id;
-        newOrder.created_at = coreInserted.created_at || now;
-        newOrder.updated_at = coreInserted.updated_at || now;
-        initialTracking.order_id = coreInserted.id;
-      } else if (coreErr) {
-        console.error('Orders core insert error:', coreErr.message);
+      if (!noRzpErr && noRzpInserted) {
+        newOrder.id = noRzpInserted.id;
+        newOrder.created_at = noRzpInserted.created_at || now;
+        newOrder.updated_at = noRzpInserted.updated_at || now;
+        initialTracking.order_id = noRzpInserted.id;
+      } else {
+        // Fallback 2: insert with core columns present in base orders table
+        const coreOrderPayload = {
+          order_number: newOrder.order_number,
+          user_id: newOrder.user_id,
+          customer_name: newOrder.customer_name,
+          customer_email: newOrder.customer_email,
+          customer_phone: newOrder.customer_phone,
+          delivery_address: newOrder.delivery_address,
+          city: newOrder.city,
+          state: newOrder.state,
+          pincode: newOrder.pincode,
+          items: newOrder.items,
+          subtotal: newOrder.subtotal,
+          discount_amount: newOrder.discount_amount,
+          promo_code: newOrder.promo_code || null,
+          shipping_cost: newOrder.shipping_cost,
+          total_amount: newOrder.total_amount,
+          payment_method: newOrder.payment_method,
+          payment_status: newOrder.payment_status,
+          status: newOrder.status,
+          tracking_notes: newOrder.tracking_notes,
+        };
+        const { data: coreInserted, error: coreErr } = await supabase
+          .from('orders')
+          .insert([coreOrderPayload])
+          .select()
+          .single();
+
+        if (!coreErr && coreInserted) {
+          newOrder.id = coreInserted.id;
+          newOrder.created_at = coreInserted.created_at || now;
+          newOrder.updated_at = coreInserted.updated_at || now;
+          initialTracking.order_id = coreInserted.id;
+        } else if (coreErr) {
+          console.error('Orders core insert error:', coreErr.message);
+        }
       }
     }
   } catch (err) {

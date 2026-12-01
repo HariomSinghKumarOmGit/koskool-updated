@@ -76,6 +76,7 @@ export async function uploadToStorage(
       const formData = new FormData();
       formData.append('file', file);
       formData.append('folder', folder);
+      formData.append('bucket', bucket);
 
       const res = await fetch('/api/upload', {
         method: 'POST',

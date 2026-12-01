@@ -428,7 +428,11 @@ export default function AdminOrdersPage() {
                     <td className="py-3.5 px-4">
                       <span className="font-black text-navy-950 block text-sm">₹{ord.total_amount}</span>
                       <span className="text-[10px] uppercase font-bold text-gray-500">
-                        {ord.payment_method === 'cod' ? 'Cash on Delivery' : ord.payment_method}
+                        {ord.payment_method === 'cod'
+                          ? 'Cash on Delivery'
+                          : ord.payment_method === 'razorpay'
+                          ? `Razorpay (${ord.payment_status || 'Paid'})`
+                          : ord.payment_method}
                       </span>
                     </td>
 
@@ -683,7 +687,7 @@ export default function AdminOrdersPage() {
                 <div className="flex justify-between text-gray-600">
                   <span>Shipping Cost</span>
                   <span className="font-bold text-navy-950">
-                    {selectedOrder.shipping_cost === 0 ? 'FREE (Threshold ₹500+)' : `₹${selectedOrder.shipping_cost}`}
+                    {selectedOrder.shipping_cost === 0 ? 'FREE' : `₹${selectedOrder.shipping_cost}`}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm font-black text-navy-950 pt-2 border-t border-gray-200">
@@ -693,9 +697,20 @@ export default function AdminOrdersPage() {
                 <div className="flex justify-between text-[11px] text-gray-500 pt-1">
                   <span>Payment Method &amp; Status</span>
                   <span className="uppercase font-bold text-navy-950">
-                    {selectedOrder.payment_method} ({selectedOrder.payment_status || 'Pending'})
+                    {selectedOrder.payment_method === 'cod'
+                      ? 'Cash on Delivery (COD)'
+                      : selectedOrder.payment_method === 'razorpay'
+                      ? 'Razorpay Online'
+                      : selectedOrder.payment_method}{' '}
+                    ({selectedOrder.payment_status || 'Pending'})
                   </span>
                 </div>
+                {selectedOrder.razorpay_payment_id && (
+                  <div className="flex justify-between text-[11px] text-gray-500">
+                    <span>Razorpay Payment ID</span>
+                    <span className="font-mono font-bold text-emerald-700">{selectedOrder.razorpay_payment_id}</span>
+                  </div>
+                )}
               </div>
             </div>
               </div>

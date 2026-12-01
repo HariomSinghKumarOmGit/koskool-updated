@@ -32,7 +32,7 @@ interface ProductDetailViewProps {
 
 export default function ProductDetailView({ product: initialProduct, isHomePage = false }: ProductDetailViewProps) {
   const router = useRouter();
-  const { addToCart, removePromoCode } = useCart();
+  const { addToCart, removePromoCode, shippingSettings } = useCart();
   const { user, openAuthModal } = useAuth();
 
   // Find featured or requested product
@@ -426,6 +426,28 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 <span className="text-xs text-gray-500 font-normal">
                   (Inclusive of all taxes)
                 </span>
+              </div>
+
+              {/* Shipping Info Badge */}
+              <div className="flex items-center gap-1.5 text-xs font-semibold pt-0.5">
+                <Truck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                {!shippingSettings.shippingEnabled ? (
+                  <span className="text-emerald-700">Free Shipping across store</span>
+                ) : product.shippingCharge === 0 ? (
+                  <span className="text-emerald-700">Free Shipping on this product</span>
+                ) : product.shippingCharge !== undefined && product.shippingCharge !== null ? (
+                  <span className="text-gray-700">Shipping charge: ₹{product.shippingCharge}</span>
+                ) : shippingSettings.freeShippingThreshold > 0 && activePrice >= shippingSettings.freeShippingThreshold ? (
+                  <span className="text-emerald-700">Eligible for Free Shipping</span>
+                ) : shippingSettings.freeShippingThreshold > 0 ? (
+                  <span className="text-gray-600">
+                    Shipping ₹{shippingSettings.defaultShippingCharge} (Free on orders ₹{shippingSettings.freeShippingThreshold}+)
+                  </span>
+                ) : (
+                  <span className="text-gray-600">
+                    Shipping charge: ₹{shippingSettings.defaultShippingCharge}
+                  </span>
+                )}
               </div>
 
               {/* 3. Star Reviews */}

@@ -35,11 +35,13 @@ export default function CartPage() {
     finalTotal,
     totalItems,
     freeShippingThreshold,
+    defaultShippingCharge,
+    shippingEnabled,
+    shippingDetails,
     promoCodes,
     appliedPromo,
     applyPromoCode,
     removePromoCode,
-    addPromoCode,
     addToCart,
   } = useCart();
 
@@ -65,25 +67,6 @@ export default function CartPage() {
     return () => {
       window.removeEventListener('reset_cart_promocode', handleResetEvent);
     };
-  }, []);
-
-  // Sync latest promo codes from Supabase
-  useEffect(() => {
-    getPromoCodes().then((dbPromos) => {
-      dbPromos.forEach((p) => {
-        if (!promoCodes.some((existing) => existing.code === p.code)) {
-          addPromoCode({
-            code: p.code,
-            description: p.description,
-            discountType: p.discount_type,
-            discountValue: p.discount_value,
-            minOrderValue: p.min_order_amount,
-            maxDiscount: p.max_discount_amount,
-            isActive: p.is_active,
-          });
-        }
-      });
-    });
   }, []);
 
   const executeApply = (targetCode: string) => {
@@ -132,8 +115,11 @@ export default function CartPage() {
   ].filter(Boolean) as Product[];
 
   // Free shipping calculation
-  const remainingForFree = Math.max(0, freeShippingThreshold - subtotal);
-  const isEligibleFreeShipping = subtotal >= freeShippingThreshold;
+  const remainingForFree = freeShippingThreshold > 0 ? Math.max(0, freeShippingThreshold - subtotal) : 0;
+  const isEligibleFreeShipping =
+    !shippingEnabled ||
+    shippingCost === 0 ||
+    (freeShippingThreshold > 0 && subtotal >= freeShippingThreshold && !shippingDetails.hasCustomOverride);
 
   if (items.length === 0) {
     return (
@@ -261,12 +247,24 @@ export default function CartPage() {
               {/* Free shipping card pill */}
               <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
                 <p className="text-xs text-gray-700 font-medium mb-2.5">
-                  {isEligibleFreeShipping ? (
+                  {shippingDetails.freeShippingByPromo ? (
+                    <span className="text-emerald-700 font-bold flex items-center gap-1.5">
+                      <span>✓ Free shipping applied via coupon {appliedPromo?.code}!</span>
+                    </span>
+                  ) : isEligibleFreeShipping ? (
                     <span className="text-emerald-700 font-bold flex items-center gap-1.5">
                       <span>✓ You are eligible for free shipping!</span>
                     </span>
+                  ) : shippingDetails.hasCustomOverride ? (
+                    <span>
+                      Shipping charge: <strong>₹ {shippingCost.toLocaleString('en-IN')}</strong> (custom product shipping rate).
+                    </span>
+                  ) : freeShippingThreshold > 0 ? (
+                    <span>
+                      Add ₹ {remainingForFree.toLocaleString('en-IN')} more for free shipping (₹{defaultShippingCharge} flat shipping below ₹{freeShippingThreshold}).
+                    </span>
                   ) : (
-                    <span>Add ₹ {remainingForFree.toLocaleString('en-IN')} more for free shipping (₹100 flat shipping below ₹500).</span>
+                    <span>Standard shipping charge: ₹ {defaultShippingCharge.toLocaleString('en-IN')}.</span>
                   )}
                 </p>
                 {/* Horizontal progress bar */}
@@ -278,7 +276,9 @@ export default function CartPage() {
                     style={{
                       width: isEligibleFreeShipping
                         ? '100%'
-                        : `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%`,
+                        : freeShippingThreshold > 0
+                        ? `${Math.min(100, (subtotal / freeShippingThreshold) * 100)}%`
+                        : '0%',
                     }}
                   />
                 </div>
@@ -319,7 +319,15 @@ export default function CartPage() {
                 </div>
 
                 <p className="text-[11px] text-gray-500 font-normal">
-                  {shippingCost === 0 ? 'Free standard delivery applied.' : '₹100 shipping fee applied on orders under ₹500.'}
+                  {shippingCost === 0
+                    ? shippingDetails.freeShippingByPromo
+                      ? `Free shipping unlocked via ${appliedPromo?.code}.`
+                      : 'Free standard delivery applied.'
+                    : shippingDetails.hasCustomOverride
+                    ? `₹${shippingCost} product shipping fee applied.`
+                    : freeShippingThreshold > 0
+                    ? `₹${shippingCost} shipping fee applied on orders under ₹${freeShippingThreshold}.`
+                    : `₹${shippingCost} standard shipping fee applied.`}
                 </p>
               </div>
 
@@ -343,7 +351,12 @@ export default function CartPage() {
                         <span>
                           <strong className="font-bold">{appliedPromo.code}</strong> applied{' '}
                           {discountAmount > 0 ? (
-                            <span className="font-bold text-emerald-700">(-₹{discountAmount})</span>
+                            <span className="font-bold text-emerald-700">
+                              (-₹{discountAmount}
+                              {shippingDetails.freeShippingByPromo ? ' + FREE SHIPPING' : ''})
+                            </span>
+                          ) : shippingDetails.freeShippingByPromo ? (
+                            <span className="font-bold text-emerald-700">(FREE SHIPPING)</span>
                           ) : (
                             <span className="text-amber-700 font-bold">(₹0 discount)</span>
                           )}
@@ -358,6 +371,12 @@ export default function CartPage() {
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
+
+                    {shippingDetails.promoMissingTargetProduct && (
+                      <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-md">
+                        ⚠️ Free shipping on {appliedPromo.code} applies only when the eligible product is in your cart.
+                      </p>
+                    )}
 
                     {/* Min Spend Notice */}
                     {appliedPromo.minOrderValue > 0 && subtotal < appliedPromo.minOrderValue ? (
@@ -374,17 +393,18 @@ export default function CartPage() {
                       </p>
                     )}
 
-                    {/* Max Discount Notice */}
-                    {appliedPromo.maxDiscount && appliedPromo.maxDiscount > 0 ? (
-                      <p className="text-[10px] text-gray-600">
-                        Max discount cap: ₹{appliedPromo.maxDiscount}
-                        {discountAmount === appliedPromo.maxDiscount ? ' (Capped)' : ''}
-                      </p>
-                    ) : (
-                      <p className="text-[10px] text-gray-600">
-                        Max discount cap: No Cap (Unlimited)
-                      </p>
-                    )}
+                    {/* Max Discount Notice (skip for free_shipping-only coupon) */}
+                    {appliedPromo.discountType !== 'free_shipping' &&
+                      (appliedPromo.maxDiscount && appliedPromo.maxDiscount > 0 ? (
+                        <p className="text-[10px] text-gray-600">
+                          Max discount cap: ₹{appliedPromo.maxDiscount}
+                          {discountAmount === appliedPromo.maxDiscount ? ' (Capped)' : ''}
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-gray-600">
+                          Max discount cap: No Cap (Unlimited)
+                        </p>
+                      ))}
                   </div>
                 ) : (
                   <div className="flex gap-2">

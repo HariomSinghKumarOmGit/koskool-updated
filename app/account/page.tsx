@@ -698,7 +698,13 @@ function AccountContent() {
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs text-gray-500">
                           <div>
                             <span>Payment: </span>
-                            <strong className="text-navy-950 uppercase">{ord.payment_method}</strong>
+                            <strong className="text-navy-950 uppercase">
+                              {ord.payment_method === 'cod'
+                                ? 'Cash on Delivery'
+                                : ord.payment_method === 'razorpay'
+                                ? 'Razorpay Online'
+                                : ord.payment_method}
+                            </strong>
                             <span className="text-[11px] text-gray-400"> ({ord.payment_status || 'Pending'})</span>
                           </div>
                           <div>
@@ -1289,8 +1295,20 @@ function AccountContent() {
                   {selectedOrder.billing_address?.pincode || selectedOrder.pincode}
                 </p>
                 <p className="text-gray-500 pt-1">
-                  Payment Method: <strong className="text-navy-950 uppercase">{selectedOrder.payment_method}</strong> (
-                  {selectedOrder.payment_status || 'Pending'})
+                  Payment Method:{' '}
+                  <strong className="text-navy-950 uppercase">
+                    {selectedOrder.payment_method === 'cod'
+                      ? 'Cash on Delivery'
+                      : selectedOrder.payment_method === 'razorpay'
+                      ? 'Razorpay Online'
+                      : selectedOrder.payment_method}
+                  </strong>{' '}
+                  ({selectedOrder.payment_status || 'Pending'})
+                  {selectedOrder.razorpay_payment_id && (
+                    <span className="block text-[11px] font-mono text-emerald-700 mt-0.5">
+                      Razorpay ID: {selectedOrder.razorpay_payment_id}
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
