@@ -23,10 +23,13 @@ import {
 } from 'lucide-react';
 import {
   createOrder,
+  addOrderTrackingUpdate,
   getCustomerAddresses,
   saveCustomerAddress,
   CustomerAddress,
+  Order,
 } from '@/services/api';
+import type { DelhiveryServiceabilityResult } from '@/lib/delhiveryTypes';
 import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicker';
 import { getProductPriceForSize } from '@/data/products';
 import AddressCard from '@/components/address/AddressCard';
@@ -142,6 +145,101 @@ export default function CheckoutPage() {
   const [submitError, setSubmitError] = useState('');
   const [resendingEmail, setResendingEmail] = useState(false);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
+
+  // Delhivery Live Pincode Serviceability
+  const [delhiveryServiceability, setDelhiveryServiceability] =
+    useState<DelhiveryServiceabilityResult | null>(null);
+  const [checkingServiceability, setCheckingServiceability] = useState(false);
+
+  const activeShippingPincode = React.useMemo(() => {
+    const raw =
+      !showNewShippingPicker && selectedShippingAddressId
+        ? savedAddresses.find((a) => a.id === selectedShippingAddressId)?.pincode
+        : newShippingAddress.pincode;
+    return String(raw || '').replace(/\D/g, '').slice(0, 6);
+  }, [showNewShippingPicker, selectedShippingAddressId, savedAddresses, newShippingAddress.pincode]);
+
+  useEffect(() => {
+    if (!/^\d{6}$/.test(activeShippingPincode)) {
+      setDelhiveryServiceability(null);
+      return;
+    }
+    let cancelled = false;
+    setCheckingServiceability(true);
+    fetch(`/api/delhivery/serviceability?pincode=${encodeURIComponent(activeShippingPincode)}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled && json?.success && json.data) {
+          setDelhiveryServiceability(json.data);
+          if (json.data.serviceable && !json.data.cod && paymentMethod === 'cod') {
+            setPaymentMethod('razorpay');
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDelhiveryServiceability(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingServiceability(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeShippingPincode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tryAutoManifestDelhivery = async (order: Order): Promise<Order> => {
+    try {
+      const cfgRes = await fetch('/api/delhivery/settings');
+      const cfgJson = await cfgRes.json();
+      if (!cfgJson?.success || !cfgJson?.data?.enabled || !cfgJson?.data?.autoManifestOnOrder) {
+        return order;
+      }
+
+      const totalQty = order.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || 1;
+      const itemsSummary =
+        order.items?.map((i) => `${i.name} (${i.selectedSize}) x${i.quantity}`).join(', ') ||
+        'KOSKOOL School Footwear';
+
+      const shipRes = await fetch('/api/delhivery/shipment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderNumber: order.order_number,
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          deliveryAddress: order.delivery_address,
+          city: order.city,
+          state: order.state,
+          pincode: order.pincode,
+          paymentMethod: order.payment_method === 'cod' ? 'COD' : 'Pre-paid',
+          totalAmount: order.total_amount,
+          itemsSummary,
+          quantity: totalQty,
+        }),
+      });
+      const shipJson = await shipRes.json();
+      if (shipRes.ok && shipJson?.success && shipJson?.data?.waybill) {
+        const awb = String(shipJson.data.waybill);
+        const note = `Auto-manifested with Delhivery One. AWB: ${awb}`;
+        await addOrderTrackingUpdate(order.id, {
+          status: 'Processing',
+          courier_name: 'Delhivery One',
+          tracking_id: awb,
+          notes: note,
+        });
+        return {
+          ...order,
+          status: 'Processing',
+          courier_name: 'Delhivery One',
+          tracking_id: awb,
+          tracking_notes: note,
+        };
+      }
+    } catch {
+      // Non-blocking: admin can still manifest manually in /admin/orders
+    }
+    return order;
+  };
 
   // Prompt sign-in if an unauthenticated user lands on /checkout directly
   useEffect(() => {
@@ -551,7 +649,8 @@ export default function CheckoutPage() {
           payment_method: 'cod',
           payment_status: 'Pending',
         });
-        setPlacedOrderDetails(res.order);
+        const finalOrder = await tryAutoManifestDelhivery(res.order);
+        setPlacedOrderDetails(finalOrder);
         setOrderPlaced(true);
         clearCart();
         setSubmitting(false);
@@ -663,7 +762,8 @@ export default function CheckoutPage() {
               razorpay_payment_id: rzpResponse.razorpay_payment_id,
             });
 
-            setPlacedOrderDetails(res.order);
+            const finalOrder = await tryAutoManifestDelhivery(res.order);
+            setPlacedOrderDetails(finalOrder);
             setOrderPlaced(true);
             clearCart();
           } catch (verifyErr: any) {
@@ -746,6 +846,15 @@ export default function CheckoutPage() {
                 <span className="text-gray-500">Razorpay Payment ID:</span>
                 <span className="font-mono font-bold text-emerald-700">
                   {placedOrderDetails.razorpay_payment_id}
+                </span>
+              </div>
+            )}
+
+            {placedOrderDetails.tracking_id && (
+              <div className="flex items-center justify-between border-b border-gray-200 pb-2">
+                <span className="text-gray-500">Delhivery AWB / Tracking:</span>
+                <span className="font-mono font-bold text-brand-600">
+                  {placedOrderDetails.tracking_id}
                 </span>
               </div>
             )}
@@ -1079,6 +1188,52 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               )}
+
+              {/* Live Delhivery One Pincode Serviceability Check */}
+              {/^\d{6}$/.test(activeShippingPincode) && (
+                <div className="pt-1">
+                  {checkingServiceability ? (
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600 flex items-center gap-2">
+                      <div className="w-3.5 h-3.5 border-2 border-navy-950 border-t-transparent rounded-full animate-spin" />
+                      <span>Checking Delhivery Express delivery availability for PIN {activeShippingPincode}...</span>
+                    </div>
+                  ) : delhiveryServiceability ? (
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        delhiveryServiceability.serviceable
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Truck
+                          className={`w-4 h-4 shrink-0 ${
+                            delhiveryServiceability.serviceable ? 'text-emerald-600' : 'text-amber-600'
+                          }`}
+                        />
+                        <span>
+                          {delhiveryServiceability.serviceable ? (
+                            <>
+                              <strong>Delhivery Express Serviceable</strong> • PIN {delhiveryServiceability.pincode}
+                              {delhiveryServiceability.district ? ` (${delhiveryServiceability.district})` : ''}
+                              {delhiveryServiceability.isOda ? ' • Out of Delivery Area (ODA)' : ''}
+                            </>
+                          ) : (
+                            <>
+                              <strong>PIN {delhiveryServiceability.pincode}:</strong> Currently outside standard Delhivery network (will dispatch via alternate courier).
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      {delhiveryServiceability.serviceable && (
+                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-white border border-emerald-200 shrink-0">
+                          {delhiveryServiceability.cod ? 'Prepaid + COD' : 'Prepaid Only'}
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             {/* Step 3: Billing Address */}
@@ -1320,22 +1475,35 @@ export default function CheckoutPage() {
                   {
                     id: 'cod',
                     label: 'Cash on Delivery (COD)',
-                    desc: 'Pay in cash upon doorstep school package delivery',
+                    desc:
+                      delhiveryServiceability &&
+                      delhiveryServiceability.serviceable &&
+                      !delhiveryServiceability.cod
+                        ? 'COD is not available for this PIN code via Delhivery — please pay online'
+                        : 'Pay in cash upon doorstep school package delivery',
+                    disabled: Boolean(
+                      delhiveryServiceability &&
+                        delhiveryServiceability.serviceable &&
+                        !delhiveryServiceability.cod
+                    ),
                   },
-                ].map((pm) => (
+                ].map((pm: { id: string; label: string; desc: string; disabled?: boolean }) => (
                   <label
                     key={pm.id}
-                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer select-none transition ${
-                      paymentMethod === pm.id
-                        ? 'border-brand-600 bg-brand-50/40 shadow-sm'
-                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    className={`flex items-start gap-2.5 p-3.5 rounded-xl border select-none transition ${
+                      pm.disabled
+                        ? 'border-gray-200 bg-gray-50 opacity-50 cursor-not-allowed'
+                        : paymentMethod === pm.id
+                        ? 'border-brand-600 bg-brand-50/40 shadow-sm cursor-pointer'
+                        : 'border-gray-200 hover:border-gray-300 bg-white cursor-pointer'
                     }`}
                   >
                     <input
                       type="radio"
                       name="paymentMethod"
+                      disabled={pm.disabled}
                       checked={paymentMethod === pm.id}
-                      onChange={() => setPaymentMethod(pm.id as 'razorpay' | 'cod')}
+                      onChange={() => !pm.disabled && setPaymentMethod(pm.id as 'razorpay' | 'cod')}
                       className="text-brand-600 focus:ring-brand-500 w-4 h-4 mt-0.5"
                     />
                     <div className="space-y-0.5">

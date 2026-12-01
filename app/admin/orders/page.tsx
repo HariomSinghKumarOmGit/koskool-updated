@@ -22,6 +22,10 @@ import {
   Send,
   Navigation,
   Check,
+  RefreshCw,
+  Printer,
+  Package,
+  Ban,
 } from 'lucide-react';
 import {
   getOrders,
@@ -30,13 +34,22 @@ import {
   OrderStatus,
   OrderTrackingUpdate,
 } from '@/services/api';
+import type { DelhiveryTrackingResult } from '@/lib/delhiveryTypes';
 
 const STATUS_OPTIONS: OrderStatus[] = [
+  'Order Placed',
   'Pending',
   'Confirmed',
   'Processing',
+  'Ready to Ship',
   'Shipped',
+  'Picked Up',
+  'In Transit',
+  'Out for Delivery',
   'Delivered',
+  'Failed Delivery',
+  'RTO Initiated',
+  'Returned',
   'Cancelled',
 ];
 
@@ -44,16 +57,26 @@ const QUICK_STAGE_STEPS: OrderStatus[] = [
   'Pending',
   'Confirmed',
   'Processing',
+  'Ready to Ship',
   'Shipped',
+  'Out for Delivery',
   'Delivered',
 ];
 
 const DEFAULT_STATUS_NOTES: Record<string, string> = {
+  'Order Placed': 'Order placed and received at Bawana facility.',
   Pending: 'Order received and queued for uniform quality inspection at Bawana facility.',
   Confirmed: 'Order confirmed at Bawana factory. Scheduled for uniform picking and quality check.',
   Processing: 'Quality inspection & packing in progress at Bawana industrial unit.',
+  'Ready to Ship': 'Consignment packed, labelled, and manifested for courier pickup.',
   Shipped: 'Consignment dispatched from Bawana facility and handed over to courier partner.',
+  'Picked Up': 'Shipment picked up by courier partner.',
+  'In Transit': 'Shipment is in transit to destination hub.',
+  'Out for Delivery': 'Shipment is out for delivery to customer doorstep.',
   Delivered: 'Order delivered to customer doorstep.',
+  'Failed Delivery': 'Delivery attempt unsuccessful. Reattempt scheduled.',
+  'RTO Initiated': 'Return to Origin (RTO) initiated by courier partner.',
+  Returned: 'Shipment returned to origin facility.',
   Cancelled: 'Order cancelled by administrator.',
 };
 
@@ -90,9 +113,13 @@ function getNextStatus(status: OrderStatus): OrderStatus | null {
       return 'Processing';
     case 'Processing':
     case 'Packed':
+      return 'Ready to Ship';
+    case 'Ready to Ship':
       return 'Shipped';
     case 'Shipped':
+    case 'Picked Up':
     case 'In Transit':
+      return 'Out for Delivery';
     case 'Out for Delivery':
       return 'Delivered';
     default:
@@ -101,6 +128,7 @@ function getNextStatus(status: OrderStatus): OrderStatus | null {
 }
 
 const COURIER_SUGGESTIONS = [
+  'Delhivery One',
   'Delhivery Express',
   'Blue Dart Priority',
   'DTDC Express',
@@ -130,6 +158,18 @@ export default function AdminOrdersPage() {
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [updateSuccessMsg, setUpdateSuccessMsg] = useState('');
   const [updateWarningMsg, setUpdateWarningMsg] = useState('');
+
+  // Delhivery One Controls State
+  const [delhiveryWeightGrams, setDelhiveryWeightGrams] = useState<number>(600);
+  const [delhiveryMode, setDelhiveryMode] = useState<'E' | 'S'>('E');
+  const [delhiveryBusy, setDelhiveryBusy] = useState<string | null>(null);
+  const [delhiveryFeedback, setDelhiveryFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [delhiveryLiveTrack, setDelhiveryLiveTrack] = useState<DelhiveryTrackingResult | null>(null);
+  const [showDelhiveryEdit, setShowDelhiveryEdit] = useState(false);
+  const [editGm, setEditGm] = useState<number>(600);
+  const [editHeight, setEditHeight] = useState<number>(12);
+  const [editPt, setEditPt] = useState<'COD' | 'Pre-paid'>('Pre-paid');
+  const [editCod, setEditCod] = useState<number>(0);
 
   const fetchOrdersList = async () => {
     setLoading(true);
@@ -164,6 +204,7 @@ export default function AdminOrdersPage() {
   // Set current datetime when opening order modal
   const openOrderModal = (ord: Order, defaultTab: 'tracking' | 'details' = 'tracking') => {
     const next = getNextStatus(ord.status) || ord.status;
+    const totalQty = ord.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || 1;
     setSelectedOrder(ord);
     setModalTab(defaultTab);
     setUpdateStatus(next);
@@ -173,6 +214,14 @@ export default function AdminOrdersPage() {
     setUpdateSuccessMsg('');
     setUpdateWarningMsg('');
     setUpdateDateTime(getLocalDateTimeValue());
+    setDelhiveryWeightGrams(Math.max(500, totalQty * 600));
+    setDelhiveryFeedback(null);
+    setDelhiveryLiveTrack(null);
+    setShowDelhiveryEdit(false);
+    setEditGm(Math.max(500, totalQty * 600));
+    setEditHeight(12);
+    setEditPt(ord.payment_method === 'cod' ? 'COD' : 'Pre-paid');
+    setEditCod(ord.payment_method === 'cod' ? ord.total_amount : 0);
   };
 
   // Quick 1-click status update (from table row or modal quick bar)
@@ -280,17 +329,406 @@ export default function AdminOrdersPage() {
     }
   };
 
+  // Delhivery One: Create Shipment & Generate AWB
+  const handleShipWithDelhivery = async (ord: Order) => {
+    const existingAwb = ord.awb_number || ord.tracking_id;
+    if (existingAwb && ord.status !== 'Cancelled' && ord.shipment_status !== 'Cancelled') {
+      setDelhiveryFeedback({
+        text: `Shipment already created for ${ord.order_number} (AWB: ${existingAwb}).`,
+        isError: true,
+      });
+      return;
+    }
+    setDelhiveryBusy('manifest');
+    setDelhiveryFeedback(null);
+    try {
+      const totalQty = ord.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || 1;
+      const itemsSummary =
+        ord.items?.map((i) => `${i.name} (${i.selectedSize}) x${i.quantity}`).join(', ') ||
+        'KOSKOOL School Footwear';
+
+      const resp = await fetch('/api/delhivery/shipment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: ord.id,
+          orderNumber: ord.order_number,
+          customerName: ord.customer_name,
+          customerPhone: ord.customer_phone,
+          deliveryAddress: ord.delivery_address,
+          city: ord.city,
+          state: ord.state,
+          pincode: ord.pincode,
+          paymentMethod: ord.payment_method === 'cod' ? 'COD' : 'Pre-paid',
+          totalAmount: ord.total_amount,
+          itemsSummary,
+          quantity: totalQty,
+          weightGrams: delhiveryWeightGrams,
+          shippingMode: delhiveryMode,
+        }),
+      });
+
+      const json = await resp.json();
+      if (!resp.ok || !json?.success || !json?.data?.waybill) {
+        throw new Error(json?.error || 'Delhivery did not return an AWB number.');
+      }
+
+      const awb = String(json.data.waybill);
+      const trackingUrl =
+        json.data.trackingUrl || `https://www.delhivery.com/track/package/${encodeURIComponent(awb)}`;
+      const shipmentId = String(json.data.uploadWbn || awb);
+      const nowIso = new Date().toISOString();
+      const note = `Manifested with Delhivery One (${delhiveryMode === 'S' ? 'Surface' : 'Express'}). AWB: ${awb}`;
+
+      const res = await addOrderTrackingUpdate(ord.id, {
+        status: 'Ready to Ship',
+        courier_name: 'Delhivery One',
+        tracking_id: awb,
+        delivery_provider: 'Delhivery One',
+        shipment_id: shipmentId,
+        awb_number: awb,
+        shipment_status: 'Manifested',
+        raw_status: 'Manifested',
+        tracking_url: trackingUrl,
+        notes: note,
+        update_time: nowIso,
+      });
+
+      if (res.success && res.trackingRecord) {
+        const updatedOrder: Order = {
+          ...ord,
+          status: 'Ready to Ship',
+          courier_name: 'Delhivery One',
+          tracking_id: awb,
+          delivery_provider: 'Delhivery One',
+          shipment_id: shipmentId,
+          awb_number: awb,
+          shipment_status: 'Manifested',
+          tracking_url: trackingUrl,
+          tracking_notes: note,
+          updated_at: nowIso,
+          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
+        };
+        setSelectedOrder(updatedOrder);
+        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updatedOrder : o)));
+        setCourierName('Delhivery One');
+        setTrackingId(awb);
+      }
+
+      setDelhiveryFeedback({
+        text: `Shipment manifested on Delhivery One! Waybill / AWB: ${awb}`,
+      });
+      setToastMsg({ text: `${ord.order_number} manifested • AWB ${awb}` });
+      setTimeout(() => setToastMsg(null), 5000);
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Delhivery shipment creation failed.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
+  // Delhivery One: Sync Live Tracking Status & Scans
+  const handleSyncDelhiveryTracking = async (ord: Order) => {
+    const waybill = (ord.awb_number || ord.tracking_id)?.trim();
+    if (!waybill && !ord.order_number) return;
+    setDelhiveryBusy('track');
+    setDelhiveryFeedback(null);
+    try {
+      const qs = waybill
+        ? `waybill=${encodeURIComponent(waybill)}`
+        : `orderNumber=${encodeURIComponent(ord.order_number)}`;
+      const resp = await fetch(`/api/delhivery/track?${qs}`);
+      const json = await resp.json();
+      if (!resp.ok || !json?.success || !json?.data) {
+        throw new Error(json?.error || 'Could not retrieve Delhivery tracking.');
+      }
+      const trk: DelhiveryTrackingResult = json.data;
+      setDelhiveryLiveTrack(trk);
+
+      const resolvedAwb = trk.waybill || waybill || '';
+      const eventIso = trk.statusDateTime
+        ? new Date(trk.statusDateTime).toISOString()
+        : new Date().toISOString();
+      const note = `Delhivery Scan: ${trk.currentStatus}${trk.statusLocation ? ` @ ${trk.statusLocation}` : ''}${trk.instructions ? ` — ${trk.instructions}` : ''}`;
+      const isShippedStage = ['Picked Up', 'In Transit', 'Shipped', 'Out for Delivery'].includes(
+        trk.mappedOrderStatus
+      );
+      const isDeliveredStage = trk.mappedOrderStatus === 'Delivered';
+
+      const res = await addOrderTrackingUpdate(ord.id, {
+        status: trk.mappedOrderStatus,
+        courier_name: ord.courier_name || 'Delhivery One',
+        tracking_id: resolvedAwb,
+        delivery_provider: ord.delivery_provider || 'Delhivery One',
+        awb_number: resolvedAwb,
+        shipment_status: trk.currentStatus,
+        raw_status: trk.currentStatus,
+        status_location: trk.statusLocation,
+        tracking_url: resolvedAwb
+          ? `https://www.delhivery.com/track/package/${encodeURIComponent(resolvedAwb)}`
+          : ord.tracking_url,
+        estimated_delivery_date: trk.expectedDeliveryDate || ord.estimated_delivery_date,
+        shipped_at: isShippedStage && !ord.shipped_at ? eventIso : ord.shipped_at,
+        delivered_at: isDeliveredStage && !ord.delivered_at ? eventIso : ord.delivered_at,
+        notes: note,
+        update_time: eventIso,
+      });
+
+      if (res.success && res.trackingRecord) {
+        const updatedOrder: Order = {
+          ...ord,
+          status: trk.mappedOrderStatus,
+          courier_name: ord.courier_name || 'Delhivery One',
+          delivery_provider: ord.delivery_provider || 'Delhivery One',
+          tracking_id: resolvedAwb || ord.tracking_id,
+          awb_number: resolvedAwb || ord.awb_number,
+          shipment_status: trk.currentStatus,
+          estimated_delivery_date: trk.expectedDeliveryDate || ord.estimated_delivery_date,
+          shipped_at: isShippedStage && !ord.shipped_at ? eventIso : ord.shipped_at,
+          delivered_at: isDeliveredStage && !ord.delivered_at ? eventIso : ord.delivered_at,
+          tracking_notes: note,
+          updated_at: new Date().toISOString(),
+          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
+        };
+        setSelectedOrder(updatedOrder);
+        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updatedOrder : o)));
+      }
+
+      setDelhiveryFeedback({
+        text: `Synced live status: ${trk.currentStatus} (${trk.statusLocation || 'Delhivery Network'})`,
+      });
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Unable to sync Delhivery tracking.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
+  // Delhivery One: Fetch & Print Packing Slip / Shipping Label
+  const handlePrintDelhiveryLabel = async (ord: Order) => {
+    if (!ord.tracking_id) return;
+    setDelhiveryBusy('label');
+    setDelhiveryFeedback(null);
+    try {
+      const resp = await fetch(`/api/delhivery/label?waybill=${encodeURIComponent(ord.tracking_id)}`);
+      const json = await resp.json();
+      if (!resp.ok || !json?.success) {
+        throw new Error(json?.error || 'Unable to fetch packing slip.');
+      }
+
+      const pkg = json.data;
+      if (pkg?.pdf_download_link) {
+        window.open(pkg.pdf_download_link, '_blank', 'noopener,noreferrer');
+        setDelhiveryFeedback({ text: 'Opened Delhivery PDF shipping label in a new tab.' });
+        return;
+      }
+
+      const printWin = window.open('', '_blank', 'width=680,height=820');
+      if (printWin) {
+        const barcodeImg = pkg?.barcode
+          ? `<img src="${pkg.barcode}" alt="Barcode" style="max-width:260px;height:60px;object-fit:contain;" />`
+          : `<div style="font-family:monospace;font-size:18px;font-weight:900;letter-spacing:2px;border:2px solid #000;padding:8px 12px;display:inline-block;">${ord.tracking_id}</div>`;
+        printWin.document.write(`
+          <html>
+            <head>
+              <title>Delhivery Shipping Label - ${ord.order_number}</title>
+              <style>
+                body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+                .box { border: 2px solid #111; padding: 18px; max-width: 440px; margin: 0 auto; }
+                .row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 10px; }
+                .muted { font-size: 11px; color: #555; text-transform: uppercase; font-weight: 700; }
+                .big { font-size: 15px; font-weight: 900; }
+                @media print { button { display: none; } }
+              </style>
+            </head>
+            <body>
+              <div class="box">
+                <div class="row">
+                  <div>
+                    <div class="muted">DELHIVERY ONE</div>
+                    <div class="big">${pkg?.sort_code || 'EXPRESS'}</div>
+                  </div>
+                  <div style="text-align:right">
+                    <div class="muted">PAYMENT</div>
+                    <div class="big">${ord.payment_method === 'cod' ? `COD: ₹${ord.total_amount}` : 'PRE-PAID'}</div>
+                  </div>
+                </div>
+                <div style="text-align:center; padding: 10px 0; border-bottom:1px solid #ddd; margin-bottom:10px;">
+                  ${barcodeImg}
+                  <div style="font-family:monospace;font-size:12px;margin-top:4px;">AWB: ${ord.tracking_id}</div>
+                </div>
+                <div style="margin-bottom:12px;">
+                  <div class="muted">DELIVER TO</div>
+                  <div class="big">${pkg?.name || ord.customer_name}</div>
+                  <div style="font-size:13px;line-height:1.4;">
+                    ${pkg?.address || ord.delivery_address}<br/>
+                    ${pkg?.destination || `${ord.city}, ${ord.state}`} - <strong>${pkg?.pin || ord.pincode}</strong><br/>
+                    Phone: ${ord.customer_phone}
+                  </div>
+                </div>
+                <div style="border-top:1px solid #ddd;padding-top:10px;font-size:12px;">
+                  <div class="muted">SHIPPED BY</div>
+                  <strong>KOSKOOL Footwear</strong> • Order: ${ord.order_number}<br/>
+                  Sector 2, Bawana Industrial Area, Delhi - 110039
+                </div>
+              </div>
+              <div style="text-align:center;margin-top:16px;">
+                <button onclick="window.print()" style="padding:10px 20px;font-weight:bold;cursor:pointer;">Print Shipping Label</button>
+              </div>
+            </body>
+          </html>
+        `);
+        printWin.document.close();
+      }
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Unable to generate Delhivery label.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
+  // Delhivery One: Schedule First-Mile Pickup
+  const handleScheduleDelhiveryPickup = async () => {
+    setDelhiveryBusy('pickup');
+    setDelhiveryFeedback(null);
+    try {
+      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const resp = await fetch('/api/delhivery/pickup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pickupDate: tomorrow,
+          pickupTime: '14:00:00',
+          expectedPackageCount: 1,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json?.success) {
+        throw new Error(json?.error || 'Pickup request failed.');
+      }
+      setDelhiveryFeedback({
+        text: `Pickup scheduled for ${tomorrow} (2:00 PM)${json?.data?.pickupId ? ` • Pickup ID: ${json.data.pickupId}` : ''}`,
+      });
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Unable to schedule Delhivery pickup.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
+  // Delhivery One: Edit Manifested Shipment Details
+  const handleEditDelhiveryShipment = async (ord: Order) => {
+    if (!ord.tracking_id) return;
+    setDelhiveryBusy('edit');
+    setDelhiveryFeedback(null);
+    try {
+      const resp = await fetch('/api/delhivery/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          waybill: ord.tracking_id,
+          pt: editPt,
+          cod: editPt === 'COD' ? editCod : 0,
+          gm: editGm,
+          shipment_height: editHeight,
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json?.success) {
+        throw new Error(json?.error || 'Shipment update failed.');
+      }
+      setShowDelhiveryEdit(false);
+      setDelhiveryFeedback({
+        text: `Updated AWB ${ord.tracking_id} on Delhivery (${editGm}g, ${editPt}).`,
+      });
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Unable to edit Delhivery shipment.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
+  // Delhivery One: Cancel Shipment
+  const handleCancelDelhiveryShipment = async (ord: Order) => {
+    if (!ord.tracking_id) return;
+    if (!confirm(`Cancel Delhivery shipment AWB ${ord.tracking_id}?`)) return;
+    setDelhiveryBusy('cancel');
+    setDelhiveryFeedback(null);
+    try {
+      const resp = await fetch('/api/delhivery/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ waybill: ord.tracking_id }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json?.success) {
+        throw new Error(json?.error || 'Cancellation failed.');
+      }
+      const res = await addOrderTrackingUpdate(ord.id, {
+        status: 'Cancelled',
+        courier_name: ord.courier_name || 'Delhivery One',
+        tracking_id: ord.tracking_id,
+        delivery_provider: ord.delivery_provider || 'Delhivery One',
+        awb_number: ord.awb_number || ord.tracking_id,
+        shipment_status: 'Cancelled',
+        raw_status: 'Cancelled',
+        notes: `Delhivery shipment AWB ${ord.tracking_id} cancelled by administrator.`,
+      });
+      if (res.success && res.trackingRecord) {
+        const updated: Order = {
+          ...ord,
+          status: 'Cancelled',
+          shipment_status: 'Cancelled',
+          tracking_notes: `Delhivery shipment AWB ${ord.tracking_id} cancelled by administrator.`,
+          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
+        };
+        setSelectedOrder(updated);
+        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updated : o)));
+      }
+      setDelhiveryFeedback({
+        text: `Delhivery shipment AWB ${ord.tracking_id} cancelled.`,
+      });
+    } catch (err: any) {
+      setDelhiveryFeedback({
+        text: err?.message || 'Unable to cancel Delhivery shipment.',
+        isError: true,
+      });
+    } finally {
+      setDelhiveryBusy(null);
+    }
+  };
+
   const getStatusBadge = (status: OrderStatus) => {
     switch (status) {
       case 'Delivered':
         return 'bg-emerald-50 text-emerald-800 border-emerald-300';
       case 'Shipped':
+      case 'Picked Up':
       case 'In Transit':
       case 'Out for Delivery':
         return 'bg-blue-50 text-blue-800 border-blue-300';
+      case 'Ready to Ship':
       case 'Processing':
       case 'Packed':
         return 'bg-purple-50 text-purple-800 border-purple-300';
+      case 'Failed Delivery':
+      case 'RTO Initiated':
+      case 'Returned':
       case 'Cancelled':
         return 'bg-red-50 text-red-800 border-red-300';
       default:
@@ -444,10 +882,16 @@ export default function AdminOrdersPage() {
                       >
                         {ord.status}
                       </span>
-                      {(ord.courier_name || ord.tracking_id) && (
+                      {(ord.delivery_provider || ord.courier_name || ord.awb_number || ord.tracking_id) && (
                         <span className="block text-[10px] text-gray-500 font-mono mt-1">
-                          {ord.courier_name || 'Courier'}
-                          {ord.tracking_id ? ` • ${ord.tracking_id}` : ''}
+                          {ord.delivery_provider || ord.courier_name || 'Courier'}
+                          {(ord.awb_number || ord.tracking_id) ? ` • ${ord.awb_number || ord.tracking_id}` : ''}
+                        </span>
+                      )}
+                      {ord.shipment_status && (
+                        <span className="block text-[10px] font-bold text-brand-700 mt-0.5">
+                          Courier: {ord.shipment_status}
+                          {ord.estimated_delivery_date ? ` • EDD: ${ord.estimated_delivery_date}` : ''}
                         </span>
                       )}
                     </td>
@@ -762,6 +1206,241 @@ export default function AdminOrdersPage() {
                   Cancel Order
                 </button>
               </div>
+            </div>
+
+            {/* Delhivery One Automated Courier Dispatch */}
+            <div className="p-5 bg-gradient-to-br from-red-50/70 to-orange-50/40 rounded-3xl border border-red-200/80 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Package className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider">
+                      Delhivery One Dispatch (one.delhivery.com)
+                    </h3>
+                    <p className="text-[11px] text-gray-600">
+                      {(selectedOrder.awb_number || selectedOrder.tracking_id)
+                        ? `AWB: ${selectedOrder.awb_number || selectedOrder.tracking_id} • ${selectedOrder.delivery_provider || selectedOrder.courier_name || 'Delhivery One'}${selectedOrder.shipment_status ? ` • Status: ${selectedOrder.shipment_status}` : ''}${selectedOrder.estimated_delivery_date ? ` • EDD: ${selectedOrder.estimated_delivery_date}` : ''}`
+                        : 'Create live Delhivery shipment, generate AWB, print label & sync live tracking.'}
+                    </p>
+                  </div>
+                </div>
+                {(selectedOrder.awb_number || selectedOrder.tracking_id) && (
+                  <a
+                    href={selectedOrder.tracking_url || `https://www.delhivery.com/track/package/${encodeURIComponent(selectedOrder.awb_number || selectedOrder.tracking_id || '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-[11px] font-bold text-navy-950 hover:border-red-300 transition self-start sm:self-auto"
+                  >
+                    <span>Delhivery Portal</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+
+              {delhiveryFeedback && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+                    delhiveryFeedback.isError
+                      ? 'bg-red-50 border-red-200 text-red-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  {delhiveryFeedback.isError ? (
+                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                  <span>{delhiveryFeedback.text}</span>
+                </div>
+              )}
+
+              {!selectedOrder.tracking_id ? (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 text-xs">
+                  <div className="w-full sm:w-36">
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Weight (grams)
+                    </label>
+                    <input
+                      type="number"
+                      min={100}
+                      step={50}
+                      value={delhiveryWeightGrams}
+                      onChange={(e) =>
+                        setDelhiveryWeightGrams(Math.max(100, Number(e.target.value) || 600))
+                      }
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-navy-950"
+                    />
+                  </div>
+                  <div className="w-full sm:w-36">
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Service Mode
+                    </label>
+                    <select
+                      value={delhiveryMode}
+                      onChange={(e) => setDelhiveryMode(e.target.value === 'S' ? 'S' : 'E')}
+                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950"
+                    >
+                      <option value="E">Express (Air)</option>
+                      <option value="S">Surface</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={delhiveryBusy !== null || selectedOrder.status === 'Cancelled'}
+                    onClick={() => handleShipWithDelhivery(selectedOrder)}
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black shadow-md transition disabled:opacity-50"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>
+                      {delhiveryBusy === 'manifest'
+                        ? 'Creating Delhivery AWB...'
+                        : 'Ship via Delhivery (Generate AWB)'}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={delhiveryBusy !== null}
+                    onClick={() => handleSyncDelhiveryTracking(selectedOrder)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold transition disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${delhiveryBusy === 'track' ? 'animate-spin' : ''}`} />
+                    <span>{delhiveryBusy === 'track' ? 'Syncing...' : 'Sync Live Tracking'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={delhiveryBusy !== null}
+                    onClick={() => handlePrintDelhiveryLabel(selectedOrder)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{delhiveryBusy === 'label' ? 'Loading...' : 'Print Shipping Label'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={delhiveryBusy !== null}
+                    onClick={handleScheduleDelhiveryPickup}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-brand-600" />
+                    <span>{delhiveryBusy === 'pickup' ? 'Scheduling...' : 'Request Pickup'}</span>
+                  </button>
+                  {selectedOrder.status !== 'Cancelled' && selectedOrder.status !== 'Delivered' && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={delhiveryBusy !== null}
+                        onClick={() => setShowDelhiveryEdit((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
+                      >
+                        <span>{showDelhiveryEdit ? 'Close Edit' : 'Edit AWB'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={delhiveryBusy !== null}
+                        onClick={() => handleCancelDelhiveryShipment(selectedOrder)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-600 text-xs font-bold transition disabled:opacity-50"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>{delhiveryBusy === 'cancel' ? 'Cancelling...' : 'Cancel AWB'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {selectedOrder.tracking_id && showDelhiveryEdit && (
+                <div className="p-3.5 bg-white rounded-2xl border border-gray-200 space-y-3 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Weight (g)</label>
+                      <input
+                        type="number"
+                        min={50}
+                        value={editGm}
+                        onChange={(e) => setEditGm(Math.max(50, Number(e.target.value) || 500))}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Height (cm)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="0.1"
+                        value={editHeight}
+                        onChange={(e) => setEditHeight(Math.max(1, Number(e.target.value) || 12))}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Payment Type</label>
+                      <select
+                        value={editPt}
+                        onChange={(e) => setEditPt(e.target.value === 'COD' ? 'COD' : 'Pre-paid')}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-bold text-navy-950"
+                      >
+                        <option value="Pre-paid">Pre-paid</option>
+                        <option value="COD">COD</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-600 mb-1">COD Amount (₹)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        disabled={editPt !== 'COD'}
+                        value={editCod}
+                        onChange={(e) => setEditCod(Math.max(0, Number(e.target.value) || 0))}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950 disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={delhiveryBusy !== null}
+                      onClick={() => handleEditDelhiveryShipment(selectedOrder)}
+                      className="px-4 py-1.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {delhiveryBusy === 'edit' ? 'Updating...' : 'Apply Delhivery AWB Changes'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {delhiveryLiveTrack && (
+                <div className="p-3 bg-white rounded-2xl border border-gray-200 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-navy-950">
+                      Live Delhivery Status: {delhiveryLiveTrack.currentStatus}
+                    </span>
+                    {delhiveryLiveTrack.expectedDeliveryDate && (
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        EDD: {delhiveryLiveTrack.expectedDeliveryDate}
+                      </span>
+                    )}
+                  </div>
+                  {delhiveryLiveTrack.scans.length > 0 && (
+                    <div className="space-y-1 max-h-28 overflow-y-auto text-[11px] text-gray-600">
+                      {delhiveryLiveTrack.scans.slice(0, 5).map((sc, idx) => (
+                        <div key={idx} className="flex justify-between gap-2 border-t border-gray-100 pt-1">
+                          <span>
+                            <strong>{sc.status}</strong> — {sc.location}
+                          </span>
+                          <span className="font-mono text-gray-400 shrink-0">
+                            {sc.scanDateTime ? new Date(sc.scanDateTime).toLocaleDateString() : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Edit / Update Tracking Form (Specific to this order) */}

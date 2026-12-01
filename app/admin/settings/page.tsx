@@ -15,6 +15,9 @@ import {
   Users,
   Truck,
   Save,
+  Package,
+  AlertCircle,
+  MapPin,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -23,6 +26,11 @@ import {
   ShippingSettings,
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
+import {
+  DelhiverySettings,
+  DEFAULT_DELHIVERY_SETTINGS,
+  DelhiveryServiceabilityResult,
+} from '@/lib/delhiveryTypes';
 
 export default function AdminSettingsPage() {
   const [supabaseConnected, setSupabaseConnected] = useState<boolean | null>(null);
@@ -33,6 +41,21 @@ export default function AdminSettingsPage() {
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
   const [savingShipping, setSavingShipping] = useState(false);
   const [shippingSaved, setShippingSaved] = useState(false);
+
+  // Delhivery One Settings & Live Tester
+  const [delhiverySettings, setDelhiverySettings] = useState<DelhiverySettings>(DEFAULT_DELHIVERY_SETTINGS);
+  const [delhiveryTokenConfigured, setDelhiveryTokenConfigured] = useState(false);
+  const [delhiveryMaskedToken, setDelhiveryMaskedToken] = useState<string | null>(null);
+  const [savingDelhivery, setSavingDelhivery] = useState(false);
+  const [delhiveryMsg, setDelhiveryMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [registeringWarehouse, setRegisteringWarehouse] = useState(false);
+  const [testPincode, setTestPincode] = useState('400001');
+  const [testingPincode, setTestingPincode] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    serviceability?: DelhiveryServiceabilityResult;
+    rate?: any;
+    error?: string;
+  } | null>(null);
 
   const checkConnection = async () => {
     setChecking(true);
@@ -54,7 +77,107 @@ export default function AdminSettingsPage() {
   useEffect(() => {
     checkConnection();
     getShippingSettings().then((s) => setShippingSettings(s)).catch(() => {});
+    fetch('/api/delhivery/settings')
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && res.data) {
+          setDelhiverySettings(res.data);
+          setDelhiveryTokenConfigured(Boolean(res.configured));
+          setDelhiveryMaskedToken(res.maskedToken || null);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleSaveDelhiverySettings = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setSavingDelhivery(true);
+    setDelhiveryMsg(null);
+    try {
+      const res = await fetch('/api/delhivery/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(delhiverySettings),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to save Delhivery settings.');
+      }
+      setDelhiverySettings(json.data);
+      setDelhiveryMsg({
+        text: json.dbSynced
+          ? 'Delhivery One settings saved & synced to Supabase!'
+          : 'Delhivery One settings updated (note: check Supabase app_settings table).',
+      });
+      setTimeout(() => setDelhiveryMsg(null), 4000);
+    } catch (err: any) {
+      setDelhiveryMsg({ text: err?.message || 'Save failed', isError: true });
+    } finally {
+      setSavingDelhivery(false);
+    }
+  };
+
+  const handleRegisterDelhiveryWarehouse = async () => {
+    setRegisteringWarehouse(true);
+    setDelhiveryMsg(null);
+    try {
+      const res = await fetch('/api/delhivery/warehouse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: delhiverySettings.pickupLocation,
+          phone: delhiverySettings.originPhone,
+          address: delhiverySettings.originAddress,
+          city: delhiverySettings.originCity,
+          state: delhiverySettings.originState,
+          pin: delhiverySettings.originPin,
+          registeredName: delhiverySettings.sellerName,
+          environment: delhiverySettings.environment,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Warehouse registration failed.');
+      }
+      setDelhiveryMsg({
+        text: `Pickup location "${delhiverySettings.pickupLocation}" registered/verified with Delhivery One!`,
+      });
+    } catch (err: any) {
+      setDelhiveryMsg({
+        text: err?.message || 'Could not register warehouse on Delhivery.',
+        isError: true,
+      });
+    } finally {
+      setRegisteringWarehouse(false);
+    }
+  };
+
+  const handleTestDelhiveryApi = async () => {
+    setTestingPincode(true);
+    setTestResult(null);
+    try {
+      const cleanPin = testPincode.replace(/\D/g, '').slice(0, 6);
+      const [srvRes, rateRes] = await Promise.all([
+        fetch(`/api/delhivery/serviceability?pincode=${encodeURIComponent(cleanPin)}`),
+        fetch(
+          `/api/delhivery/rate?originPin=${encodeURIComponent(delhiverySettings.originPin)}&destinationPin=${encodeURIComponent(cleanPin)}&weightGrams=${delhiverySettings.defaultWeightGrams}&mode=${delhiverySettings.shippingMode}&paymentMode=Pre-paid`
+        ),
+      ]);
+      const srvJson = await srvRes.json();
+      const rateJson = await rateRes.json();
+      if (!srvRes.ok || !srvJson?.success) {
+        throw new Error(srvJson?.error || 'Serviceability check failed');
+      }
+      setTestResult({
+        serviceability: srvJson.data,
+        rate: rateJson?.success ? rateJson.data : null,
+      });
+    } catch (err: any) {
+      setTestResult({ error: err?.message || 'Delhivery API test failed' });
+    } finally {
+      setTestingPincode(false);
+    }
+  };
 
   const handleSaveShippingSettings = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -277,6 +400,315 @@ export default function AdminSettingsPage() {
             </div>
           </div>
         </form>
+      </div>
+
+      {/* Delhivery One Courier & Logistics Integration */}
+      <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center">
+              <Package className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
+                  Delhivery One Courier Integration
+                </h2>
+                <span
+                  className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
+                    delhiveryTokenConfigured
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                  }`}
+                >
+                  {delhiveryTokenConfigured
+                    ? `API Key Active (${delhiveryMaskedToken})`
+                    : 'Token Missing'}
+                </span>
+              </div>
+              <p className="text-xs text-gray-500">
+                Connected to <code className="font-mono font-bold">one.delhivery.com</code> for pincode serviceability, live freight rates, AWB manifestation, labels, and tracking.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <select
+              value={delhiverySettings.environment}
+              onChange={(e) =>
+                setDelhiverySettings((prev) => ({
+                  ...prev,
+                  environment: e.target.value === 'staging' ? 'staging' : 'production',
+                }))
+              }
+              className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950"
+            >
+              <option value="production">Live (track.delhivery.com)</option>
+              <option value="staging">Staging (staging-express)</option>
+            </select>
+            <button
+              type="button"
+              onClick={() =>
+                setDelhiverySettings((prev) => ({ ...prev, enabled: !prev.enabled }))
+              }
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition ${
+                delhiverySettings.enabled
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : 'bg-gray-100 text-gray-700 border-gray-300'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  delhiverySettings.enabled ? 'bg-white' : 'bg-gray-400'
+                }`}
+              />
+              <span>{delhiverySettings.enabled ? 'Delhivery: ON' : 'Delhivery: OFF'}</span>
+            </button>
+          </div>
+        </div>
+
+        {delhiveryMsg && (
+          <div
+            className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+              delhiveryMsg.isError
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            {delhiveryMsg.isError ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            )}
+            <span>{delhiveryMsg.text}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSaveDelhiverySettings} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
+              <label className="block text-xs font-bold text-gray-700">
+                Pickup Warehouse Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={delhiverySettings.pickupLocation}
+                onChange={(e) =>
+                  setDelhiverySettings({ ...delhiverySettings, pickupLocation: e.target.value })
+                }
+                placeholder="Exact name from one.delhivery.com"
+                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              />
+              <p className="text-[10px] text-gray-500">
+                Must match your Pickup Location in Delhivery One (Settings &gt; Pickup Locations).
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
+              <label className="block text-xs font-bold text-gray-700">
+                Origin Facility PIN Code *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={delhiverySettings.originPin}
+                onChange={(e) =>
+                  setDelhiverySettings({
+                    ...delhiverySettings,
+                    originPin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                  })
+                }
+                placeholder="110039"
+                className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              />
+              <p className="text-[10px] text-gray-500">
+                Bawana Industrial Area PIN: 110039
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-1.5">
+              <label className="block text-xs font-bold text-gray-700">
+                Shipping Mode &amp; Default Weight (g)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={delhiverySettings.shippingMode}
+                  onChange={(e) =>
+                    setDelhiverySettings({
+                      ...delhiverySettings,
+                      shippingMode: e.target.value === 'S' ? 'S' : 'E',
+                    })
+                  }
+                  className="bg-white border border-gray-200 rounded-xl px-2.5 py-2 text-xs font-bold text-navy-950"
+                >
+                  <option value="E">Express (Air)</option>
+                  <option value="S">Surface</option>
+                </select>
+                <input
+                  type="number"
+                  min={100}
+                  step={50}
+                  value={delhiverySettings.defaultWeightGrams}
+                  onChange={(e) =>
+                    setDelhiverySettings({
+                      ...delhiverySettings,
+                      defaultWeightGrams: Math.max(100, Number(e.target.value) || 600),
+                    })
+                  }
+                  className="bg-white border border-gray-200 rounded-xl px-2.5 py-2 text-xs font-mono font-bold text-navy-950"
+                />
+              </div>
+              <p className="text-[10px] text-gray-500">
+                Default shipment weight in grams (e.g. 600g per shoe box).
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                Pickup Address (Return &amp; Seller Address)
+              </label>
+              <input
+                type="text"
+                value={delhiverySettings.originAddress}
+                onChange={(e) =>
+                  setDelhiverySettings({ ...delhiverySettings, originAddress: e.target.value })
+                }
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                Origin City
+              </label>
+              <input
+                type="text"
+                value={delhiverySettings.originCity}
+                onChange={(e) =>
+                  setDelhiverySettings({ ...delhiverySettings, originCity: e.target.value })
+                }
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                Pickup Phone
+              </label>
+              <input
+                type="text"
+                value={delhiverySettings.originPhone}
+                onChange={(e) =>
+                  setDelhiverySettings({ ...delhiverySettings, originPhone: e.target.value })
+                }
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono text-navy-950 font-medium"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer select-none bg-gray-50 px-3.5 py-2 rounded-xl border border-gray-200">
+              <input
+                type="checkbox"
+                checked={delhiverySettings.autoManifestOnOrder}
+                onChange={(e) =>
+                  setDelhiverySettings({
+                    ...delhiverySettings,
+                    autoManifestOnOrder: e.target.checked,
+                  })
+                }
+                className="rounded text-brand-600 focus:ring-brand-500 w-4 h-4"
+              />
+              <span>Auto-create Delhivery AWB immediately when customer places order</span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRegisterDelhiveryWarehouse}
+                disabled={registeringWarehouse}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold shadow-sm transition disabled:opacity-50"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>
+                  {registeringWarehouse ? 'Registering...' : 'Register Warehouse on Delhivery'}
+                </span>
+              </button>
+
+              <button
+                type="submit"
+                disabled={savingDelhivery}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow transition disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingDelhivery ? 'Saving...' : 'Save Delhivery Config'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        {/* Quick Live Delhivery Pincode & Rate Tester */}
+        <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="text-xs font-black text-navy-950 uppercase tracking-wider block">
+                Live API Connection Test (Serviceability &amp; Freight Rate)
+              </span>
+              <span className="text-[11px] text-gray-500">
+                Verify real-time response from <code className="font-mono">track.delhivery.com</code> using your API key.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={6}
+                value={testPincode}
+                onChange={(e) => setTestPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="400001"
+                className="w-28 bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-navy-950"
+              />
+              <button
+                type="button"
+                onClick={handleTestDelhiveryApi}
+                disabled={testingPincode || testPincode.length !== 6}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition disabled:opacity-50"
+              >
+                {testingPincode ? 'Checking...' : 'Test Pincode'}
+              </button>
+            </div>
+          </div>
+
+          {testResult && (
+            <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
+              {testResult.error ? (
+                <span className="text-red-600 font-semibold">{testResult.error}</span>
+              ) : testResult.serviceability ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <span className="font-black text-navy-950">
+                      PIN {testResult.serviceability.pincode} ({testResult.serviceability.district}, {testResult.serviceability.stateCode}) —{' '}
+                      <span className={testResult.serviceability.serviceable ? 'text-emerald-600' : 'text-red-600'}>
+                        {testResult.serviceability.serviceable ? 'Serviceable' : 'Not Serviceable'}
+                      </span>
+                    </span>
+                    <div className="text-[11px] text-gray-600 flex flex-wrap gap-3">
+                      <span>Prepaid: <strong>{testResult.serviceability.prepaid ? 'Yes' : 'No'}</strong></span>
+                      <span>COD: <strong>{testResult.serviceability.cod ? 'Yes' : 'No'}</strong></span>
+                      <span>Hub: <strong>{testResult.serviceability.centerName || 'Delhivery DC'}</strong></span>
+                    </div>
+                  </div>
+                  {testResult.rate && (
+                    <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                      Est. Freight ({testResult.rate.chargedWeightGrams}g, Zone {testResult.rate.zone}): ₹{testResult.rate.totalAmount}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

@@ -40,6 +40,7 @@ import {
   getOrders,
   getOrderByIdOrNumber,
 } from '@/services/api';
+import { supabase } from '@/lib/supabase';
 import AddressCard from '@/components/address/AddressCard';
 import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicker';
 
@@ -49,7 +50,9 @@ const ORDER_STEPS: OrderStatus[] = [
   'Pending',
   'Confirmed',
   'Processing',
+  'Ready to Ship',
   'Shipped',
+  'Out for Delivery',
   'Delivered',
 ];
 
@@ -61,8 +64,8 @@ function normalizeOrderStatus(status: OrderStatus): OrderStatus {
       return 'Confirmed';
     case 'Packed':
       return 'Processing';
+    case 'Picked Up':
     case 'In Transit':
-    case 'Out for Delivery':
       return 'Shipped';
     default:
       return status;
@@ -176,6 +179,11 @@ function AccountContent() {
       ]);
       setAddresses(addrList);
       setOrders(orderList);
+      setSelectedOrder((prev) => {
+        if (!prev) return prev;
+        const refreshed = orderList.find((o) => o.id === prev.id || o.order_number === prev.order_number);
+        return refreshed || prev;
+      });
       setTrackingOrder((prev) => {
         if (!prev) return prev;
         const refreshed = orderList.find((o) => o.id === prev.id || o.order_number === prev.order_number);
@@ -192,7 +200,7 @@ function AccountContent() {
     loadCustomerData();
   }, [user]);
 
-  // Listen for broadcast data updates (same-tab & cross-tab from admin panel)
+  // Listen for broadcast data updates + Supabase Realtime changes on customer's orders
   useEffect(() => {
     const handleUpdate = () => {
       loadCustomerData();
@@ -215,11 +223,54 @@ function AccountContent() {
       }
     }
 
+    const realtimeChannel = user?.id
+      ? supabase
+          .channel(`customer-orders-realtime-${user.id}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'orders',
+              filter: `user_id=eq.${user.id}`,
+            },
+            () => {
+              loadCustomerData();
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'order_tracking_updates',
+            },
+            () => {
+              loadCustomerData();
+            }
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'shipment_tracking_history',
+            },
+            () => {
+              loadCustomerData();
+            }
+          )
+          .subscribe()
+      : null;
+
     return () => {
       window.removeEventListener('koskool_data_updated', handleUpdate);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleUpdate);
       if (bc) bc.close();
+      if (realtimeChannel) {
+        supabase.removeChannel(realtimeChannel);
+      }
     };
   }, [user]);
 
@@ -375,12 +426,17 @@ function AccountContent() {
       case 'Delivered':
         return 'bg-emerald-100 text-emerald-800 border-emerald-200';
       case 'Shipped':
+      case 'Picked Up':
       case 'In Transit':
       case 'Out for Delivery':
         return 'bg-blue-100 text-blue-800 border-blue-200';
+      case 'Ready to Ship':
       case 'Processing':
       case 'Packed':
         return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'Failed Delivery':
+      case 'RTO Initiated':
+      case 'Returned':
       case 'Cancelled':
         return 'bg-red-100 text-red-800 border-red-200';
       default:
@@ -696,16 +752,36 @@ function AccountContent() {
 
                         {/* Order Footer */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs text-gray-500">
-                          <div>
-                            <span>Payment: </span>
-                            <strong className="text-navy-950 uppercase">
-                              {ord.payment_method === 'cod'
-                                ? 'Cash on Delivery'
-                                : ord.payment_method === 'razorpay'
-                                ? 'Razorpay Online'
-                                : ord.payment_method}
-                            </strong>
-                            <span className="text-[11px] text-gray-400"> ({ord.payment_status || 'Pending'})</span>
+                          <div className="space-y-0.5">
+                            <div>
+                              <span>Payment: </span>
+                              <strong className="text-navy-950 uppercase">
+                                {ord.payment_method === 'cod'
+                                  ? 'Cash on Delivery'
+                                  : ord.payment_method === 'razorpay'
+                                  ? 'Razorpay Online'
+                                  : ord.payment_method}
+                              </strong>
+                              <span className="text-[11px] text-gray-400"> ({ord.payment_status || 'Pending'})</span>
+                            </div>
+                            {(ord.delivery_provider || ord.courier_name || ord.awb_number || ord.tracking_id) && (
+                              <div className="text-[11px] text-gray-600">
+                                <span>Courier: </span>
+                                <strong className="text-navy-950">
+                                  {ord.delivery_provider || ord.courier_name || 'Delhivery One'}
+                                </strong>
+                                {(ord.awb_number || ord.tracking_id) && (
+                                  <span className="font-mono text-brand-600 font-bold">
+                                    {' '}• AWB: {ord.awb_number || ord.tracking_id}
+                                  </span>
+                                )}
+                                {ord.estimated_delivery_date && (
+                                  <span className="text-emerald-700 font-semibold">
+                                    {' '}• EDD: {ord.estimated_delivery_date}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <div>
                             <span>Total Amount: </span>
@@ -1313,6 +1389,46 @@ function AccountContent() {
               </div>
             </div>
 
+            {/* Courier & Shipment Snapshot */}
+            {(selectedOrder.delivery_provider ||
+              selectedOrder.courier_name ||
+              selectedOrder.awb_number ||
+              selectedOrder.tracking_id ||
+              selectedOrder.shipment_status ||
+              selectedOrder.estimated_delivery_date) && (
+              <div className="p-4 bg-brand-50/50 rounded-2xl border border-brand-200/80 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                    Delivery Partner
+                  </span>
+                  <strong className="text-navy-950">
+                    {selectedOrder.delivery_provider || selectedOrder.courier_name || 'Delhivery One'}
+                  </strong>
+                  {selectedOrder.shipment_status && (
+                    <span className="block text-[11px] text-brand-700 font-bold mt-0.5">
+                      Shipment: {selectedOrder.shipment_status}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                    AWB / Tracking Number
+                  </span>
+                  <strong className="font-mono text-brand-600">
+                    {selectedOrder.awb_number || selectedOrder.tracking_id || 'Pending AWB'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                    Estimated Delivery
+                  </span>
+                  <strong className="text-emerald-700">
+                    {selectedOrder.estimated_delivery_date || 'Confirmed upon pickup'}
+                  </strong>
+                </div>
+              </div>
+            )}
+
             {/* Products List */}
             <div className="space-y-3">
               <h4 className="text-xs font-black uppercase text-navy-950">Ordered Products</h4>
@@ -1430,19 +1546,51 @@ function AccountContent() {
             </div>
 
             {/* Courier & AWB info */}
-            <div className="p-4 bg-brand-50/60 border border-brand-200/80 rounded-2xl flex items-center justify-between text-xs">
-              <div className="space-y-0.5">
-                <span className="text-gray-500 text-[11px] block">Courier Partner:</span>
-                <strong className="text-navy-950 text-sm">
-                  {trackingOrder.courier_name || 'Delhivery Express Priority'}
-                </strong>
+            <div className="p-4 bg-brand-50/60 border border-brand-200/80 rounded-2xl space-y-2 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <span className="text-gray-500 text-[11px] block">Delivery Partner:</span>
+                  <strong className="text-navy-950 text-sm">
+                    {trackingOrder.delivery_provider || trackingOrder.courier_name || 'Delhivery One'}
+                  </strong>
+                  {trackingOrder.shipment_status && (
+                    <span className="block text-[11px] font-bold text-brand-700">
+                      Shipment Status: {trackingOrder.shipment_status}
+                    </span>
+                  )}
+                </div>
+                <div className="sm:text-right">
+                  <span className="text-gray-500 text-[11px] block">Tracking / AWB Number:</span>
+                  <strong className="text-brand-600 font-mono text-sm">
+                    {trackingOrder.awb_number || trackingOrder.tracking_id || 'Awaiting AWB Assignment'}
+                  </strong>
+                  {trackingOrder.estimated_delivery_date && (
+                    <span className="block text-[11px] font-bold text-emerald-700">
+                      Est. Delivery: {trackingOrder.estimated_delivery_date}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="text-right">
-                <span className="text-gray-500 text-[11px] block">Tracking / AWB Number:</span>
-                <strong className="text-brand-600 font-mono text-sm">
-                  {trackingOrder.tracking_id || 'Generating AWB...'}
-                </strong>
-              </div>
+
+              {(trackingOrder.awb_number || trackingOrder.tracking_id) && (
+                <div className="pt-2 border-t border-brand-200/60 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-gray-600">
+                    Real-time updates enabled via Supabase Realtime
+                  </span>
+                  <a
+                    href={
+                      trackingOrder.tracking_url ||
+                      `/track-order?orderId=${encodeURIComponent(trackingOrder.order_number)}`
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:underline"
+                  >
+                    <span>Open Full Tracker</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Vertical timeline */}

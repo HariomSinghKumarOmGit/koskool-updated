@@ -83,13 +83,31 @@ export type OrderStatus =
   | 'Order Confirmed'
   | 'Confirmed'
   | 'Processing'
+  | 'Ready to Ship'
   | 'Packed'
   | 'Shipped'
+  | 'Picked Up'
   | 'In Transit'
   | 'Out for Delivery'
   | 'Delivered'
+  | 'Failed Delivery'
+  | 'RTO Initiated'
+  | 'Returned'
   | 'Cancelled'
   | 'Pending';
+
+export interface ShipmentTrackingHistoryItem {
+  id: string;
+  order_id: string;
+  awb_number?: string;
+  delivery_provider?: string;
+  status: string;
+  raw_status?: string;
+  status_location?: string;
+  instructions?: string;
+  event_time: string;
+  created_at?: string;
+}
 
 export interface OrderTrackingUpdate {
   id: string;
@@ -142,7 +160,16 @@ export interface Order {
   tracking_id?: string;
   courier_name?: string;
   tracking_notes?: string;
+  delivery_provider?: string;
+  shipment_id?: string;
+  awb_number?: string;
+  shipment_status?: string;
+  tracking_url?: string;
+  estimated_delivery_date?: string;
+  shipped_at?: string;
+  delivered_at?: string;
   tracking_history?: OrderTrackingUpdate[];
+  shipment_history?: ShipmentTrackingHistoryItem[];
   created_at: string;
   updated_at?: string;
 }
@@ -2126,10 +2153,33 @@ export async function getOrders(params?: {
               map.get(tr.order_id)!.push(tr);
             }
           }
+
+          // Also fetch shipment_tracking_history if table exists
+          const shipMap = new Map<string, ShipmentTrackingHistoryItem[]>();
+          try {
+            const { data: shipHist } = await supabase
+              .from('shipment_tracking_history')
+              .select('id, order_id, awb_number, delivery_provider, status, raw_status, status_location, instructions, event_time, created_at')
+              .in('order_id', orderIds)
+              .order('event_time', { ascending: true });
+            if (shipHist && shipHist.length > 0) {
+              for (const sh of shipHist) {
+                if (!shipMap.has(sh.order_id)) shipMap.set(sh.order_id, []);
+                shipMap.get(sh.order_id)!.push(sh as ShipmentTrackingHistoryItem);
+              }
+            }
+          } catch {
+            // ignore if table not yet migrated
+          }
+
           data.forEach((o: any) => {
             const dbHistory = map.get(o.id) || [];
             const cachedOrder = prevCache.find((c) => c.id === o.id || c.order_number === o.order_number);
             o.tracking_history = buildSyncedTrackingHistory(o, dbHistory, cachedOrder);
+            const sHist = shipMap.get(o.id);
+            if (sHist && sHist.length > 0) {
+              o.shipment_history = sHist;
+            }
           });
         } catch {
           // ignore
@@ -2179,7 +2229,7 @@ export async function getOrderByIdOrNumber(
       : await query.ilike('order_number', clean).maybeSingle();
 
     if (!error && data) {
-      if (userId && data.user_id && data.user_id !== userId) {
+      if (userId && data.user_id !== userId) {
         return null; // unauthorized access attempt
       }
 
@@ -2201,6 +2251,19 @@ export async function getOrderByIdOrNumber(
         }
       } catch {
         // ignore if order_tracking_updates table is unavailable
+      }
+
+      try {
+        const { data: shipHist } = await supabase
+          .from('shipment_tracking_history')
+          .select('id, order_id, awb_number, delivery_provider, status, raw_status, status_location, instructions, event_time, created_at')
+          .eq('order_id', data.id)
+          .order('event_time', { ascending: true });
+        if (shipHist && shipHist.length > 0) {
+          data.shipment_history = shipHist as ShipmentTrackingHistoryItem[];
+        }
+      } catch {
+        // ignore if shipment_tracking_history table is unavailable
       }
 
       data.tracking_history = buildSyncedTrackingHistory(data, dbTracking, cachedMatch);
@@ -2477,15 +2540,28 @@ export async function addOrderTrackingUpdate(
     tracking_id?: string;
     notes?: string;
     update_time?: string;
+    delivery_provider?: string;
+    shipment_id?: string;
+    awb_number?: string;
+    shipment_status?: string;
+    tracking_url?: string;
+    estimated_delivery_date?: string;
+    shipped_at?: string;
+    delivered_at?: string;
+    raw_status?: string;
+    status_location?: string;
   }
 ): Promise<{ success: boolean; syncedToDb?: boolean; error?: string; trackingRecord?: OrderTrackingUpdate }> {
   const now = updateData.update_time || new Date().toISOString();
+  const effectiveAwb = updateData.awb_number || updateData.tracking_id || '';
+  const effectiveProvider = updateData.delivery_provider || updateData.courier_name || '';
+
   const trackingRecord: OrderTrackingUpdate = {
     id: `trk-${Date.now()}`,
     order_id: orderId,
     status: updateData.status,
-    courier_name: updateData.courier_name || '',
-    tracking_id: updateData.tracking_id || '',
+    courier_name: effectiveProvider,
+    tracking_id: effectiveAwb,
     notes: updateData.notes || `Status updated to ${updateData.status}`,
     update_time: now,
     created_at: now,
@@ -2494,28 +2570,68 @@ export async function addOrderTrackingUpdate(
   let syncedToDb = false;
   let dbErrorMsg: string | undefined;
 
-  // 1. Update orders table
+  // 1. Update orders table (never overwriting payment_status)
   try {
-    const orderUpdates: any = {
+    const baseOrderUpdates: Record<string, any> = {
       status: updateData.status,
       updated_at: now,
     };
-    if (updateData.notes) orderUpdates.tracking_notes = updateData.notes;
-    if (updateData.tracking_id !== undefined) orderUpdates.tracking_id = updateData.tracking_id;
-    if (updateData.courier_name !== undefined) orderUpdates.courier_name = updateData.courier_name;
+    if (updateData.notes) baseOrderUpdates.tracking_notes = updateData.notes;
+    if (effectiveAwb) baseOrderUpdates.tracking_id = effectiveAwb;
+    if (effectiveProvider) baseOrderUpdates.courier_name = effectiveProvider;
 
-    const { error: updErr } = await supabase.from('orders').update(orderUpdates).eq('id', orderId);
-    if (updErr) {
-      // Fallback to core columns if tracking_id/courier_name columns are not in schema
-      const coreUpdates: any = {
-        status: updateData.status,
-        updated_at: now,
-      };
-      if (updateData.notes) coreUpdates.tracking_notes = updateData.notes;
-      const { error: coreErr } = await supabase.from('orders').update(coreUpdates).eq('id', orderId);
-      if (coreErr) {
-        dbErrorMsg = coreErr.message;
-        console.warn('Orders update error:', coreErr.message);
+    const extendedOrderUpdates: Record<string, any> = { ...baseOrderUpdates };
+    if (updateData.delivery_provider !== undefined) {
+      extendedOrderUpdates.delivery_provider = updateData.delivery_provider;
+    }
+    if (updateData.shipment_id !== undefined) {
+      extendedOrderUpdates.shipment_id = updateData.shipment_id;
+    }
+    if (updateData.awb_number !== undefined) {
+      extendedOrderUpdates.awb_number = updateData.awb_number;
+    }
+    if (updateData.shipment_status !== undefined) {
+      extendedOrderUpdates.shipment_status = updateData.shipment_status;
+    }
+    if (updateData.tracking_url !== undefined) {
+      extendedOrderUpdates.tracking_url = updateData.tracking_url;
+    }
+    if (updateData.estimated_delivery_date !== undefined) {
+      extendedOrderUpdates.estimated_delivery_date = updateData.estimated_delivery_date;
+    }
+    if (updateData.shipped_at !== undefined) {
+      extendedOrderUpdates.shipped_at = updateData.shipped_at;
+    }
+    if (updateData.delivered_at !== undefined) {
+      extendedOrderUpdates.delivered_at = updateData.delivered_at;
+    }
+
+    const { error: extErr } = await supabase
+      .from('orders')
+      .update(extendedOrderUpdates)
+      .eq('id', orderId);
+
+    if (extErr) {
+      // Fallback 1: base tracking_id / courier_name columns (pre-migration)
+      const { error: baseErr } = await supabase
+        .from('orders')
+        .update(baseOrderUpdates)
+        .eq('id', orderId);
+
+      if (baseErr) {
+        // Fallback 2: core columns
+        const coreUpdates: any = {
+          status: updateData.status,
+          updated_at: now,
+        };
+        if (updateData.notes) coreUpdates.tracking_notes = updateData.notes;
+        const { error: coreErr } = await supabase.from('orders').update(coreUpdates).eq('id', orderId);
+        if (coreErr) {
+          dbErrorMsg = coreErr.message;
+          console.warn('Orders update error:', coreErr.message);
+        } else {
+          syncedToDb = true;
+        }
       } else {
         syncedToDb = true;
       }
@@ -2533,8 +2649,8 @@ export async function addOrderTrackingUpdate(
       {
         order_id: orderId,
         status: updateData.status,
-        courier_name: updateData.courier_name || null,
-        tracking_id: updateData.tracking_id || null,
+        courier_name: effectiveProvider || null,
+        tracking_id: effectiveAwb || null,
         notes: updateData.notes || null,
         update_time: now,
       },
@@ -2547,6 +2663,26 @@ export async function addOrderTrackingUpdate(
     console.warn('Tracking history insert exception:', err);
   }
 
+  // 2b. Also log to shipment_tracking_history if migration is applied & AWB/shipment metadata exists
+  if (effectiveAwb || updateData.shipment_status) {
+    try {
+      await supabase.from('shipment_tracking_history').insert([
+        {
+          order_id: orderId,
+          awb_number: effectiveAwb || null,
+          delivery_provider: effectiveProvider || 'Delhivery One',
+          status: updateData.shipment_status || updateData.status,
+          raw_status: updateData.raw_status || updateData.shipment_status || updateData.status,
+          status_location: updateData.status_location || null,
+          instructions: updateData.notes || null,
+          event_time: now,
+        },
+      ]);
+    } catch {
+      // ignore if table not yet migrated
+    }
+  }
+
   // 3. Update local caches (both main orders cache and guest orders cache)
   const updateCacheList = (key: string, defaultVal: Order[]) => {
     const list = getCache<Order[]>(key, defaultVal);
@@ -2556,9 +2692,18 @@ export async function addOrderTrackingUpdate(
       list[idx] = {
         ...list[idx],
         status: updateData.status,
-        tracking_id: updateData.tracking_id || list[idx].tracking_id,
-        courier_name: updateData.courier_name || list[idx].courier_name,
+        tracking_id: effectiveAwb || list[idx].tracking_id,
+        courier_name: effectiveProvider || list[idx].courier_name,
         tracking_notes: updateData.notes || list[idx].tracking_notes,
+        delivery_provider: updateData.delivery_provider || list[idx].delivery_provider,
+        shipment_id: updateData.shipment_id || list[idx].shipment_id,
+        awb_number: updateData.awb_number || list[idx].awb_number,
+        shipment_status: updateData.shipment_status || list[idx].shipment_status,
+        tracking_url: updateData.tracking_url || list[idx].tracking_url,
+        estimated_delivery_date:
+          updateData.estimated_delivery_date || list[idx].estimated_delivery_date,
+        shipped_at: updateData.shipped_at || list[idx].shipped_at,
+        delivered_at: updateData.delivered_at || list[idx].delivered_at,
         updated_at: now,
         tracking_history: [...existingHistory, trackingRecord],
       };
