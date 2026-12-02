@@ -25,8 +25,9 @@ import {
   Clock,
   Navigation,
   X,
+  XCircle,
   ExternalLink,
-  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import {
   CustomerAddress,
@@ -169,9 +170,9 @@ function AccountContent() {
   }, [user, guestProfile]);
 
   // Load addresses and orders (from Supabase if logged in)
-  const loadCustomerData = async () => {
+  const loadCustomerData = async (silent = false) => {
     if (!user) return;
-    setLoadingData(true);
+    if (!silent) setLoadingData(true);
     try {
       const [addrList, orderList] = await Promise.all([
         getCustomerAddresses(user.id),
@@ -192,7 +193,7 @@ function AccountContent() {
     } catch (err) {
       console.error('Failed to load account data:', err);
     } finally {
-      setLoadingData(false);
+      if (!silent) setLoadingData(false);
     }
   };
 
@@ -203,15 +204,19 @@ function AccountContent() {
   // Listen for broadcast data updates + Supabase Realtime changes on customer's orders
   useEffect(() => {
     const handleUpdate = () => {
-      loadCustomerData();
+      loadCustomerData(true);
     };
     const handleStorage = (e: StorageEvent) => {
       if (!e.key || e.key.includes('orders')) handleUpdate();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') handleUpdate();
     };
 
     window.addEventListener('koskool_data_updated', handleUpdate);
     window.addEventListener('storage', handleStorage);
     window.addEventListener('focus', handleUpdate);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     let bc: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -222,6 +227,8 @@ function AccountContent() {
         // ignore
       }
     }
+
+    const pollInterval = setInterval(handleUpdate, 20000);
 
     const realtimeChannel = user?.id
       ? supabase
@@ -235,7 +242,7 @@ function AccountContent() {
               filter: `user_id=eq.${user.id}`,
             },
             () => {
-              loadCustomerData();
+              loadCustomerData(true);
             }
           )
           .on(
@@ -246,7 +253,7 @@ function AccountContent() {
               table: 'order_tracking_updates',
             },
             () => {
-              loadCustomerData();
+              loadCustomerData(true);
             }
           )
           .on(
@@ -257,7 +264,7 @@ function AccountContent() {
               table: 'shipment_tracking_history',
             },
             () => {
-              loadCustomerData();
+              loadCustomerData(true);
             }
           )
           .subscribe()
@@ -267,6 +274,8 @@ function AccountContent() {
       window.removeEventListener('koskool_data_updated', handleUpdate);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', handleUpdate);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(pollInterval);
       if (bc) bc.close();
       if (realtimeChannel) {
         supabase.removeChannel(realtimeChannel);
@@ -638,19 +647,30 @@ function AccountContent() {
             {/* 1. ORDERS TAB */}
             {activeTab === 'orders' && (
               <div className="space-y-4">
-                <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm flex items-center justify-between">
+                <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-base font-black text-navy-950">My School Orders</h2>
                     <p className="text-xs text-gray-500">
                       Track status, dispatches, and delivery updates for all your school uniform purchases.
                     </p>
                   </div>
-                  <Link
-                    href="/"
-                    className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition shadow"
-                  >
-                    Shop More
-                  </Link>
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => loadCustomerData()}
+                      disabled={loadingData}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-navy-950 text-xs font-bold transition disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
+                      <span>{loadingData ? 'Syncing...' : 'Refresh'}</span>
+                    </button>
+                    <Link
+                      href="/"
+                      className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition shadow"
+                    >
+                      Shop More
+                    </Link>
+                  </div>
                 </div>
 
                 {orders.length === 0 ? (
@@ -750,10 +770,37 @@ function AccountContent() {
                           ))}
                         </div>
 
+                        {/* Delivery & Latest Status Note */}
+                        {(ord.tracking_notes || ord.courier_name || ord.tracking_id || ord.estimated_delivery_date) && (
+                          <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100 text-xs space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
+                              <span>
+                                Delivery:{' '}
+                                <strong className="text-navy-950">
+                                  {ord.delivery_provider || ord.courier_name || 'Bawana Factory Dispatch'}
+                                </strong>
+                                {(ord.awb_number || ord.tracking_id) && (
+                                  <span className="font-mono text-brand-600 font-bold">
+                                    {' '}• Tracking: {ord.awb_number || ord.tracking_id}
+                                  </span>
+                                )}
+                              </span>
+                              {ord.estimated_delivery_date && (
+                                <span className="text-emerald-700 font-bold">
+                                  EDD: {ord.estimated_delivery_date}
+                                </span>
+                              )}
+                            </div>
+                            {ord.tracking_notes && (
+                              <p className="text-[11px] text-gray-600 leading-relaxed">{ord.tracking_notes}</p>
+                            )}
+                          </div>
+                        )}
+
                         {/* Order Footer */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-gray-100 text-xs text-gray-500">
                           <div className="space-y-0.5">
-                            <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span>Payment: </span>
                               <strong className="text-navy-950 uppercase">
                                 {ord.payment_method === 'cod'
@@ -762,24 +809,26 @@ function AccountContent() {
                                   ? 'Razorpay Online'
                                   : ord.payment_method}
                               </strong>
-                              <span className="text-[11px] text-gray-400"> ({ord.payment_status || 'Pending'})</span>
+                              {(() => {
+                                const pStatus =
+                                  ord.payment_status ||
+                                  (ord.payment_method === 'razorpay' ? 'Paid' : 'Pending');
+                                return (
+                                  <span
+                                    className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                      pStatus === 'Paid'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-gray-100 text-gray-600 border-gray-200'
+                                    }`}
+                                  >
+                                    {pStatus}
+                                  </span>
+                                );
+                              })()}
                             </div>
-                            {(ord.delivery_provider || ord.courier_name || ord.awb_number || ord.tracking_id) && (
-                              <div className="text-[11px] text-gray-600">
-                                <span>Courier: </span>
-                                <strong className="text-navy-950">
-                                  {ord.delivery_provider || ord.courier_name || 'Delhivery One'}
-                                </strong>
-                                {(ord.awb_number || ord.tracking_id) && (
-                                  <span className="font-mono text-brand-600 font-bold">
-                                    {' '}• AWB: {ord.awb_number || ord.tracking_id}
-                                  </span>
-                                )}
-                                {ord.estimated_delivery_date && (
-                                  <span className="text-emerald-700 font-semibold">
-                                    {' '}• EDD: {ord.estimated_delivery_date}
-                                  </span>
-                                )}
+                            {ord.razorpay_payment_id && (
+                              <div className="text-[11px] font-mono text-emerald-700">
+                                Payment ID: {ord.razorpay_payment_id}
                               </div>
                             )}
                           </div>
@@ -901,16 +950,40 @@ function AccountContent() {
                   <div>
                     <h2 className="text-base font-black text-navy-950">Manual Shipment Tracker</h2>
                     <p className="text-xs text-gray-500">
-                      Enter your order reference ID (e.g. KS-849201) to view the live dispatch timeline recorded by Bawana plant administrators.
+                      Select one of your recent orders or enter an Order ID / Tracking Number (e.g. KS-849201) to view live delivery updates.
                     </p>
                   </div>
+
+                  {orders.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold text-gray-500">Your Orders:</span>
+                      {orders.slice(0, 6).map((ord) => (
+                        <button
+                          key={ord.id}
+                          type="button"
+                          onClick={() => {
+                            setTrackingSearchInput(ord.order_number);
+                            setTrackingError('');
+                            setTrackingOrder(ord);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold border transition ${
+                            trackingOrder?.id === ord.id
+                              ? 'bg-navy-950 text-white border-navy-950'
+                              : 'bg-gray-50 text-navy-950 border-gray-200 hover:border-brand-400'
+                          }`}
+                        >
+                          {ord.order_number} • {ord.status}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <form onSubmit={handleSearchTracking} className="flex gap-2">
                     <input
                       type="text"
                       value={trackingSearchInput}
                       onChange={(e) => setTrackingSearchInput(e.target.value.toUpperCase())}
-                      placeholder="Enter Order ID (e.g. KS-849201)"
+                      placeholder="Enter Order ID or Tracking ID (e.g. KS-849201)"
                       className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-xs font-bold text-navy-950 uppercase font-mono focus:outline-none focus:ring-1 focus:ring-brand-500"
                     />
                     <button
@@ -934,7 +1007,7 @@ function AccountContent() {
                   <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-6 animate-fadeIn">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-base font-black text-navy-950">
                             {trackingOrder.order_number}
                           </span>
@@ -951,15 +1024,31 @@ function AccountContent() {
                         </span>
                       </div>
 
-                      <div className="text-right">
+                      <div className="sm:text-right">
                         <span className="text-[11px] text-gray-400 block">Courier Service:</span>
                         <strong className="text-xs text-navy-950">
-                          {trackingOrder.courier_name || 'Bawana Factory Express Dispatch'}
+                          {trackingOrder.delivery_provider || trackingOrder.courier_name || 'Bawana Factory Dispatch'}
                         </strong>
-                        {trackingOrder.tracking_id && (
+                        {(trackingOrder.awb_number || trackingOrder.tracking_id) && (
                           <span className="text-[11px] font-mono block text-brand-600 font-bold">
-                            AWB: {trackingOrder.tracking_id}
+                            Tracking ID: {trackingOrder.awb_number || trackingOrder.tracking_id}
                           </span>
+                        )}
+                        {trackingOrder.estimated_delivery_date && (
+                          <span className="text-[11px] block text-emerald-700 font-bold">
+                            Est. Delivery: {trackingOrder.estimated_delivery_date}
+                          </span>
+                        )}
+                        {trackingOrder.tracking_url && (
+                          <a
+                            href={trackingOrder.tracking_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:underline mt-0.5"
+                          >
+                            <span>Track with Courier</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         )}
                       </div>
                     </div>
@@ -970,79 +1059,117 @@ function AccountContent() {
                         Delivery Progress Timeline
                       </h3>
 
-                      <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
-                        {ORDER_STEPS.map((step, idx) => {
-                          const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
-                          const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
-                          const isDone = currentStepIndex >= idx;
-                          const isCurrent = normalizedStatus === step;
+                      {['Cancelled', 'Failed Delivery', 'RTO Initiated', 'Returned'].includes(
+                        trackingOrder.status
+                      ) ? (
+                        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3">
+                          <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <h4 className="text-xs font-black uppercase text-red-800">
+                              {trackingOrder.status}
+                            </h4>
+                            {trackingOrder.updated_at && (
+                              <span className="text-[10px] font-mono text-red-600 block">
+                                {new Date(trackingOrder.updated_at).toLocaleDateString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            )}
+                            {trackingOrder.tracking_notes && (
+                              <p className="text-xs text-red-700">{trackingOrder.tracking_notes}</p>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
+                          {ORDER_STEPS.map((step, idx) => {
+                            const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
+                            const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
+                            const isDone = currentStepIndex >= idx;
+                            const isCurrent = normalizedStatus === step;
 
-                          // Find latest matching recorded history update
-                          const updateRecord = [...(trackingOrder.tracking_history || [])]
-                            .reverse()
-                            .find((h) => normalizeOrderStatus(h.status) === step);
+                            // Find latest matching recorded history update
+                            const updateRecord = [...(trackingOrder.tracking_history || [])]
+                              .reverse()
+                              .find((h) => normalizeOrderStatus(h.status) === step);
 
-                          return (
-                            <div key={step} className="relative flex items-start gap-4">
-                              <div
-                                className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
-                                  isDone
-                                    ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
-                                    : 'bg-white border-gray-300 text-gray-300'
-                                }`}
-                              >
-                                {isDone ? (
-                                  <Check className="w-3 h-3 stroke-[3]" />
-                                ) : (
-                                  <span className="text-[9px] font-bold">{idx + 1}</span>
-                                )}
-                              </div>
+                            const stepTime =
+                              updateRecord?.update_time ||
+                              (step === 'Pending'
+                                ? trackingOrder.created_at
+                                : step === 'Shipped'
+                                ? trackingOrder.shipped_at
+                                : step === 'Delivered'
+                                ? trackingOrder.delivered_at
+                                : isCurrent
+                                ? trackingOrder.updated_at
+                                : undefined);
 
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-2">
-                                  <h4
-                                    className={`text-xs font-bold ${
-                                      isCurrent
-                                        ? 'text-brand-600'
-                                        : isDone
-                                        ? 'text-navy-950'
-                                        : 'text-gray-400'
-                                    }`}
-                                  >
-                                    {step}
-                                  </h4>
-                                  {isCurrent && (
-                                    <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
-                                      Current Stage
-                                    </span>
+                            return (
+                              <div key={step} className="relative flex items-start gap-4">
+                                <div
+                                  className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
+                                    isDone
+                                      ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
+                                      : 'bg-white border-gray-300 text-gray-300'
+                                  }`}
+                                >
+                                  {isDone ? (
+                                    <Check className="w-3 h-3 stroke-[3]" />
+                                  ) : (
+                                    <span className="text-[9px] font-bold">{idx + 1}</span>
                                   )}
                                 </div>
 
-                                {updateRecord?.update_time && (
-                                  <span className="text-[10px] text-gray-400 block font-mono">
-                                    {new Date(updateRecord.update_time).toLocaleDateString([], {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}
-                                  </span>
-                                )}
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <h4
+                                      className={`text-xs font-bold ${
+                                        isCurrent
+                                          ? 'text-brand-600'
+                                          : isDone
+                                          ? 'text-navy-950'
+                                          : 'text-gray-400'
+                                      }`}
+                                    >
+                                      {step}
+                                    </h4>
+                                    {isCurrent && (
+                                      <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
+                                        Current Stage
+                                      </span>
+                                    )}
+                                  </div>
 
-                                {updateRecord?.notes ? (
-                                  <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
-                                    {updateRecord.notes}
-                                  </p>
-                                ) : isCurrent && trackingOrder.tracking_notes ? (
-                                  <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
-                                    {trackingOrder.tracking_notes}
-                                  </p>
-                                ) : null}
+                                  {stepTime && isDone && (
+                                    <span className="text-[10px] text-gray-400 block font-mono">
+                                      {new Date(stepTime).toLocaleDateString([], {
+                                        month: 'short',
+                                        day: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                  )}
+
+                                  {updateRecord?.notes ? (
+                                    <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
+                                      {updateRecord.notes}
+                                    </p>
+                                  ) : isCurrent && trackingOrder.tracking_notes ? (
+                                    <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
+                                      {trackingOrder.tracking_notes}
+                                    </p>
+                                  ) : null}
+                                </div>
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1379,10 +1506,15 @@ function AccountContent() {
                       ? 'Razorpay Online'
                       : selectedOrder.payment_method}
                   </strong>{' '}
-                  ({selectedOrder.payment_status || 'Pending'})
+                  ({selectedOrder.payment_status || (selectedOrder.payment_method === 'razorpay' ? 'Paid' : 'Pending')})
                   {selectedOrder.razorpay_payment_id && (
                     <span className="block text-[11px] font-mono text-emerald-700 mt-0.5">
                       Razorpay ID: {selectedOrder.razorpay_payment_id}
+                    </span>
+                  )}
+                  {selectedOrder.razorpay_order_id && (
+                    <span className="block text-[11px] font-mono text-gray-500 mt-0.5">
+                      Razorpay Order: {selectedOrder.razorpay_order_id}
                     </span>
                   )}
                 </p>
@@ -1395,37 +1527,45 @@ function AccountContent() {
               selectedOrder.awb_number ||
               selectedOrder.tracking_id ||
               selectedOrder.shipment_status ||
-              selectedOrder.estimated_delivery_date) && (
-              <div className="p-4 bg-brand-50/50 rounded-2xl border border-brand-200/80 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
-                    Delivery Partner
-                  </span>
-                  <strong className="text-navy-950">
-                    {selectedOrder.delivery_provider || selectedOrder.courier_name || 'Delhivery One'}
-                  </strong>
-                  {selectedOrder.shipment_status && (
-                    <span className="block text-[11px] text-brand-700 font-bold mt-0.5">
-                      Shipment: {selectedOrder.shipment_status}
+              selectedOrder.estimated_delivery_date ||
+              selectedOrder.tracking_notes) && (
+              <div className="p-4 bg-brand-50/50 rounded-2xl border border-brand-200/80 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                      Delivery Partner
                     </span>
-                  )}
+                    <strong className="text-navy-950">
+                      {selectedOrder.delivery_provider || selectedOrder.courier_name || 'Bawana Factory Dispatch'}
+                    </strong>
+                    {selectedOrder.shipment_status && (
+                      <span className="block text-[11px] text-brand-700 font-bold mt-0.5">
+                        Status: {selectedOrder.shipment_status}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                      Tracking Number
+                    </span>
+                    <strong className="font-mono text-brand-600">
+                      {selectedOrder.awb_number || selectedOrder.tracking_id || 'Assigned upon dispatch'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">
+                      Estimated Delivery
+                    </span>
+                    <strong className="text-emerald-700">
+                      {selectedOrder.estimated_delivery_date || 'Updated upon dispatch'}
+                    </strong>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
-                    AWB / Tracking Number
-                  </span>
-                  <strong className="font-mono text-brand-600">
-                    {selectedOrder.awb_number || selectedOrder.tracking_id || 'Pending AWB'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-gray-500 block">
-                    Estimated Delivery
-                  </span>
-                  <strong className="text-emerald-700">
-                    {selectedOrder.estimated_delivery_date || 'Confirmed upon pickup'}
-                  </strong>
-                </div>
+                {selectedOrder.tracking_notes && (
+                  <p className="text-[11px] text-gray-700 bg-white/80 p-2.5 rounded-xl border border-brand-100">
+                    {selectedOrder.tracking_notes}
+                  </p>
+                )}
               </div>
             )}
 
@@ -1515,7 +1655,7 @@ function AccountContent() {
       )}
 
       {/* Shipment Tracking Modal */}
-      {trackingOrder && (
+      {trackingOrder && activeTab !== 'tracking' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
           <div className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-2xl space-y-6 animate-scaleIn">
             <button
@@ -1545,13 +1685,13 @@ function AccountContent() {
               </span>
             </div>
 
-            {/* Courier & AWB info */}
+            {/* Courier & Tracking info */}
             <div className="p-4 bg-brand-50/60 border border-brand-200/80 rounded-2xl space-y-2 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <span className="text-gray-500 text-[11px] block">Delivery Partner:</span>
                   <strong className="text-navy-950 text-sm">
-                    {trackingOrder.delivery_provider || trackingOrder.courier_name || 'Delhivery One'}
+                    {trackingOrder.delivery_provider || trackingOrder.courier_name || 'Bawana Factory Dispatch'}
                   </strong>
                   {trackingOrder.shipment_status && (
                     <span className="block text-[11px] font-bold text-brand-700">
@@ -1560,9 +1700,9 @@ function AccountContent() {
                   )}
                 </div>
                 <div className="sm:text-right">
-                  <span className="text-gray-500 text-[11px] block">Tracking / AWB Number:</span>
+                  <span className="text-gray-500 text-[11px] block">Tracking Number:</span>
                   <strong className="text-brand-600 font-mono text-sm">
-                    {trackingOrder.awb_number || trackingOrder.tracking_id || 'Awaiting AWB Assignment'}
+                    {trackingOrder.awb_number || trackingOrder.tracking_id || 'Assigned upon dispatch'}
                   </strong>
                   {trackingOrder.estimated_delivery_date && (
                     <span className="block text-[11px] font-bold text-emerald-700">
@@ -1572,16 +1712,24 @@ function AccountContent() {
                 </div>
               </div>
 
-              {(trackingOrder.awb_number || trackingOrder.tracking_id) && (
-                <div className="pt-2 border-t border-brand-200/60 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-gray-600">
-                    Real-time updates enabled via Supabase Realtime
-                  </span>
+              <div className="pt-2 border-t border-brand-200/60 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] text-gray-600">
+                  Real-time updates synced with your account
+                </span>
+                <div className="flex items-center gap-3">
+                  {trackingOrder.tracking_url && (
+                    <a
+                      href={trackingOrder.tracking_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-navy-950 hover:text-brand-600 hover:underline"
+                    >
+                      <span>Courier Link</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                   <a
-                    href={
-                      trackingOrder.tracking_url ||
-                      `/track-order?orderId=${encodeURIComponent(trackingOrder.order_number)}`
-                    }
+                    href={`/track-order?orderId=${encodeURIComponent(trackingOrder.order_number)}`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:underline"
@@ -1590,7 +1738,7 @@ function AccountContent() {
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Vertical timeline */}
@@ -1599,78 +1747,114 @@ function AccountContent() {
                 Shipment Status Updates
               </h4>
 
-              <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
-                {ORDER_STEPS.map((step, idx) => {
-                  const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
-                  const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
-                  const isDone = currentStepIndex >= idx;
-                  const isCurrent = normalizedStatus === step;
+              {['Cancelled', 'Failed Delivery', 'RTO Initiated', 'Returned'].includes(
+                trackingOrder.status
+              ) ? (
+                <div className="p-4 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3">
+                  <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h5 className="text-xs font-black uppercase text-red-800">{trackingOrder.status}</h5>
+                    {trackingOrder.updated_at && (
+                      <span className="text-[10px] font-mono text-red-600 block">
+                        {new Date(trackingOrder.updated_at).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    )}
+                    {trackingOrder.tracking_notes && (
+                      <p className="text-xs text-red-700">{trackingOrder.tracking_notes}</p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="relative pl-6 space-y-8 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-gray-200">
+                  {ORDER_STEPS.map((step, idx) => {
+                    const normalizedStatus = normalizeOrderStatus(trackingOrder.status);
+                    const currentStepIndex = ORDER_STEPS.indexOf(normalizedStatus as any);
+                    const isDone = currentStepIndex >= idx;
+                    const isCurrent = normalizedStatus === step;
 
-                  const updateRecord = [...(trackingOrder.tracking_history || [])]
-                    .reverse()
-                    .find((h) => normalizeOrderStatus(h.status) === step);
+                    const updateRecord = [...(trackingOrder.tracking_history || [])]
+                      .reverse()
+                      .find((h) => normalizeOrderStatus(h.status) === step);
 
-                  return (
-                    <div key={step} className="relative flex items-start gap-4">
-                      <div
-                        className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
-                          isDone
-                            ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
-                            : 'bg-white border-gray-300 text-gray-300'
-                        }`}
-                      >
-                        {isDone ? (
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        ) : (
-                          <span className="text-[9px] font-bold">{idx + 1}</span>
-                        )}
-                      </div>
+                    const stepTime =
+                      updateRecord?.update_time ||
+                      (step === 'Pending'
+                        ? trackingOrder.created_at
+                        : step === 'Shipped'
+                        ? trackingOrder.shipped_at
+                        : step === 'Delivered'
+                        ? trackingOrder.delivered_at
+                        : isCurrent
+                        ? trackingOrder.updated_at
+                        : undefined);
 
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <h5
-                            className={`text-xs font-bold ${
-                              isCurrent
-                                ? 'text-brand-600'
-                                : isDone
-                                ? 'text-navy-950'
-                                : 'text-gray-400'
-                            }`}
-                          >
-                            {step}
-                          </h5>
-                          {isCurrent && (
-                            <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
-                              Current Status
-                            </span>
+                    return (
+                      <div key={step} className="relative flex items-start gap-4">
+                        <div
+                          className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
+                            isDone
+                              ? 'bg-brand-600 border-brand-600 text-white shadow-sm'
+                              : 'bg-white border-gray-300 text-gray-300'
+                          }`}
+                        >
+                          {isDone ? (
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          ) : (
+                            <span className="text-[9px] font-bold">{idx + 1}</span>
                           )}
                         </div>
 
-                        {updateRecord?.update_time && (
-                          <span className="text-[10px] text-gray-400 block font-mono">
-                            {new Date(updateRecord.update_time).toLocaleDateString([], {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        )}
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <h5
+                              className={`text-xs font-bold ${
+                                isCurrent
+                                  ? 'text-brand-600'
+                                  : isDone
+                                  ? 'text-navy-950'
+                                  : 'text-gray-400'
+                              }`}
+                            >
+                              {step}
+                            </h5>
+                            {isCurrent && (
+                              <span className="text-[9px] font-black uppercase bg-brand-100 text-brand-800 px-2 py-0.5 rounded-full animate-pulse">
+                                Current Status
+                              </span>
+                            )}
+                          </div>
 
-                        {updateRecord?.notes ? (
-                          <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
-                            {updateRecord.notes}
-                          </p>
-                        ) : isCurrent && trackingOrder.tracking_notes ? (
-                          <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
-                            {trackingOrder.tracking_notes}
-                          </p>
-                        ) : null}
+                          {stepTime && isDone && (
+                            <span className="text-[10px] text-gray-400 block font-mono">
+                              {new Date(stepTime).toLocaleDateString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          )}
+
+                          {updateRecord?.notes ? (
+                            <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
+                              {updateRecord.notes}
+                            </p>
+                          ) : isCurrent && trackingOrder.tracking_notes ? (
+                            <p className="text-xs text-gray-600 pt-0.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100 max-w-lg">
+                              {trackingOrder.tracking_notes}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="pt-2 text-right">

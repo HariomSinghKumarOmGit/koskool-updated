@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { mapDelhiveryStatusToOrderStatus } from '@/lib/delhivery';
+import {
+  DELHIVERY_INTEGRATION_SUSPENDED,
+  DELHIVERY_SUSPENDED_MESSAGE,
+} from '@/lib/delhiveryTypes';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +22,12 @@ function isAuthorizedWebhook(req: NextRequest): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  if (DELHIVERY_INTEGRATION_SUSPENDED) {
+    return NextResponse.json(
+      { success: false, suspended: true, error: DELHIVERY_SUSPENDED_MESSAGE },
+      { status: 503 }
+    );
+  }
   try {
     if (!isAuthorizedWebhook(req)) {
       return NextResponse.json(

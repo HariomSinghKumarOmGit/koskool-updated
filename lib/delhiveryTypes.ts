@@ -1,6 +1,14 @@
 export type DelhiveryEnvironment = 'production' | 'staging';
 export type DelhiveryShippingMode = 'E' | 'S'; // E = Express, S = Surface
 
+/**
+ * Delhivery API integration is temporarily suspended until the next update.
+ * Manual delivery & tracking mode is active across Checkout, Admin, and Account.
+ */
+export const DELHIVERY_INTEGRATION_SUSPENDED = true;
+export const DELHIVERY_SUSPENDED_MESSAGE =
+  'Delhivery delivery API integration is suspended for the next update. Manual delivery mode is active.';
+
 export interface DelhiverySettings {
   enabled: boolean;
   environment: DelhiveryEnvironment;
@@ -17,7 +25,7 @@ export interface DelhiverySettings {
 }
 
 export const DEFAULT_DELHIVERY_SETTINGS: DelhiverySettings = {
-  enabled: true,
+  enabled: false,
   environment: 'production',
   pickupLocation: 'KOSKOOL BAWANA',
   originPin: '110039',

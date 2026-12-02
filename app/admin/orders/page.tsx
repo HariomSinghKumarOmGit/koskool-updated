@@ -5,36 +5,26 @@ import Image from 'next/image';
 import {
   Truck,
   Search,
-  Filter,
-  Eye,
   CheckCircle2,
-  Clock,
   PackageCheck,
   AlertCircle,
-  XCircle,
   X,
   Phone,
   Mail,
-  MapPin,
   Calendar,
   ExternalLink,
-  Plus,
   Send,
   Navigation,
   Check,
   RefreshCw,
-  Printer,
-  Package,
-  Ban,
 } from 'lucide-react';
 import {
   getOrders,
   addOrderTrackingUpdate,
   Order,
   OrderStatus,
-  OrderTrackingUpdate,
 } from '@/services/api';
-import type { DelhiveryTrackingResult } from '@/lib/delhiveryTypes';
+import { supabase } from '@/lib/supabase';
 
 const STATUS_OPTIONS: OrderStatus[] = [
   'Order Placed',
@@ -89,9 +79,17 @@ const NOTE_TEMPLATES: Record<string, string[]> = {
     'Quality inspection & packing in progress at Bawana unit.',
     'Uniforms stitched, ironed, and packed for dispatch.',
   ],
+  'Ready to Ship': [
+    'Consignment packed, labelled, and ready for courier handover.',
+    'Package ready at Bawana dispatch bay.',
+  ],
   Shipped: [
     'Handed over to courier priority bag from Bawana facility.',
     'Dispatched via express courier. In transit to destination.',
+  ],
+  'Out for Delivery': [
+    'Shipment is out for delivery to customer doorstep today.',
+    'Delivery partner is on the way to your address.',
   ],
   Delivered: [
     'Delivered to customer doorstep.',
@@ -128,13 +126,13 @@ function getNextStatus(status: OrderStatus): OrderStatus | null {
 }
 
 const COURIER_SUGGESTIONS = [
-  'Delhivery One',
-  'Delhivery Express',
+  'Bawana Factory Fleet',
+  'Local Hand Delivery',
+  'Delhivery',
   'Blue Dart Priority',
   'DTDC Express',
   'India Speed Post',
   'Ecom Express',
-  'Bawana Factory Fleet',
 ];
 
 export default function AdminOrdersPage() {
@@ -149,37 +147,32 @@ export default function AdminOrdersPage() {
   const [quickUpdatingId, setQuickUpdatingId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<{ text: string; isWarning?: boolean } | null>(null);
 
-  // New Tracking Update Form State
+  // New Manual Tracking Update Form State
   const [updateStatus, setUpdateStatus] = useState<OrderStatus>('Processing');
   const [courierName, setCourierName] = useState('');
   const [trackingId, setTrackingId] = useState('');
+  const [estimatedDeliveryDate, setEstimatedDeliveryDate] = useState('');
+  const [trackingUrl, setTrackingUrl] = useState('');
   const [trackingNotes, setTrackingNotes] = useState('');
   const [updateDateTime, setUpdateDateTime] = useState('');
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [updateSuccessMsg, setUpdateSuccessMsg] = useState('');
   const [updateWarningMsg, setUpdateWarningMsg] = useState('');
 
-  // Delhivery One Controls State
-  const [delhiveryWeightGrams, setDelhiveryWeightGrams] = useState<number>(600);
-  const [delhiveryMode, setDelhiveryMode] = useState<'E' | 'S'>('E');
-  const [delhiveryBusy, setDelhiveryBusy] = useState<string | null>(null);
-  const [delhiveryFeedback, setDelhiveryFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
-  const [delhiveryLiveTrack, setDelhiveryLiveTrack] = useState<DelhiveryTrackingResult | null>(null);
-  const [showDelhiveryEdit, setShowDelhiveryEdit] = useState(false);
-  const [editGm, setEditGm] = useState<number>(600);
-  const [editHeight, setEditHeight] = useState<number>(12);
-  const [editPt, setEditPt] = useState<'COD' | 'Pre-paid'>('Pre-paid');
-  const [editCod, setEditCod] = useState<number>(0);
-
-  const fetchOrdersList = async () => {
-    setLoading(true);
+  const fetchOrdersList = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await getOrders({ status: statusFilter, search });
       setOrders(data);
+      setSelectedOrder((prev) => {
+        if (!prev) return prev;
+        const refreshed = data.find((o) => o.id === prev.id || o.order_number === prev.order_number);
+        return refreshed || prev;
+      });
     } catch (err) {
       console.error('Error fetching admin orders:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -195,6 +188,39 @@ export default function AdminOrdersPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
+  // Listen for new orders & live updates (Realtime, BroadcastChannel, Focus)
+  useEffect(() => {
+    const handleRefresh = () => fetchOrdersList(true);
+    window.addEventListener('koskool_data_updated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('koskool_orders_channel');
+        bc.onmessage = handleRefresh;
+      } catch {
+        // ignore
+      }
+    }
+
+    const realtimeChannel = supabase
+      .channel('admin-orders-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        () => handleRefresh()
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener('koskool_data_updated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+      if (bc) bc.close();
+      supabase.removeChannel(realtimeChannel);
+    };
+  }, [statusFilter, search]);
+
   const getLocalDateTimeValue = () => {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -204,24 +230,17 @@ export default function AdminOrdersPage() {
   // Set current datetime when opening order modal
   const openOrderModal = (ord: Order, defaultTab: 'tracking' | 'details' = 'tracking') => {
     const next = getNextStatus(ord.status) || ord.status;
-    const totalQty = ord.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || 1;
     setSelectedOrder(ord);
     setModalTab(defaultTab);
     setUpdateStatus(next);
-    setCourierName(ord.courier_name || '');
-    setTrackingId(ord.tracking_id || '');
+    setCourierName(ord.courier_name || ord.delivery_provider || '');
+    setTrackingId(ord.tracking_id || ord.awb_number || '');
+    setEstimatedDeliveryDate(ord.estimated_delivery_date || '');
+    setTrackingUrl(ord.tracking_url || '');
     setTrackingNotes(DEFAULT_STATUS_NOTES[next] || '');
     setUpdateSuccessMsg('');
     setUpdateWarningMsg('');
     setUpdateDateTime(getLocalDateTimeValue());
-    setDelhiveryWeightGrams(Math.max(500, totalQty * 600));
-    setDelhiveryFeedback(null);
-    setDelhiveryLiveTrack(null);
-    setShowDelhiveryEdit(false);
-    setEditGm(Math.max(500, totalQty * 600));
-    setEditHeight(12);
-    setEditPt(ord.payment_method === 'cod' ? 'COD' : 'Pre-paid');
-    setEditCod(ord.payment_method === 'cod' ? ord.total_amount : 0);
   };
 
   // Quick 1-click status update (from table row or modal quick bar)
@@ -234,10 +253,22 @@ export default function AdminOrdersPage() {
     try {
       const nowIso = new Date().toISOString();
       const note = DEFAULT_STATUS_NOTES[targetStatus] || `Order status marked as ${targetStatus}`;
+      const existingCourier = ord.courier_name || ord.delivery_provider || undefined;
+      const existingTrackingId = ord.tracking_id || ord.awb_number || undefined;
+      const isShippedStage = ['Shipped', 'Picked Up', 'In Transit', 'Out for Delivery'].includes(targetStatus);
+      const isDeliveredStage = targetStatus === 'Delivered';
+
       const res = await addOrderTrackingUpdate(ord.id, {
         status: targetStatus,
-        courier_name: ord.courier_name || undefined,
-        tracking_id: ord.tracking_id || undefined,
+        courier_name: existingCourier,
+        delivery_provider: existingCourier,
+        tracking_id: existingTrackingId,
+        awb_number: existingTrackingId,
+        shipment_status: targetStatus,
+        estimated_delivery_date: ord.estimated_delivery_date || undefined,
+        tracking_url: ord.tracking_url || undefined,
+        shipped_at: isShippedStage && !ord.shipped_at ? nowIso : ord.shipped_at,
+        delivered_at: isDeliveredStage && !ord.delivered_at ? nowIso : ord.delivered_at,
         notes: note,
         update_time: nowIso,
       });
@@ -247,7 +278,10 @@ export default function AdminOrdersPage() {
         const updatedOrder: Order = {
           ...ord,
           status: targetStatus,
+          shipment_status: targetStatus,
           tracking_notes: note,
+          shipped_at: isShippedStage && !ord.shipped_at ? nowIso : ord.shipped_at,
+          delivered_at: isDeliveredStage && !ord.delivered_at ? nowIso : ord.delivered_at,
           updated_at: nowIso,
           tracking_history: updatedHistory,
         };
@@ -258,7 +292,7 @@ export default function AdminOrdersPage() {
           const nextAfter = getNextStatus(targetStatus) || targetStatus;
           setUpdateStatus(nextAfter);
           setTrackingNotes(DEFAULT_STATUS_NOTES[nextAfter] || '');
-          setUpdateSuccessMsg(`Order ${ord.order_number} updated to ${targetStatus}!`);
+          setUpdateSuccessMsg(`Order ${ord.order_number} updated to ${targetStatus}! Customer account & tracker synced.`);
           if (res.syncedToDb === false && res.error) {
             setUpdateWarningMsg(`Saved locally, but Supabase returned: ${res.error}`);
           }
@@ -288,12 +322,29 @@ export default function AdminOrdersPage() {
 
     try {
       const updateTimeIso = updateDateTime ? new Date(updateDateTime).toISOString() : new Date().toISOString();
+      const cleanCourier = courierName.trim() || undefined;
+      const cleanTrackingId = trackingId.trim() || undefined;
+      const cleanEdd = estimatedDeliveryDate.trim() || undefined;
+      const cleanTrackingUrl = trackingUrl.trim() || undefined;
+      const cleanNotes =
+        trackingNotes.trim() ||
+        DEFAULT_STATUS_NOTES[updateStatus] ||
+        `Order status marked as ${updateStatus}`;
+      const isShippedStage = ['Shipped', 'Picked Up', 'In Transit', 'Out for Delivery'].includes(updateStatus);
+      const isDeliveredStage = updateStatus === 'Delivered';
 
       const res = await addOrderTrackingUpdate(selectedOrder.id, {
         status: updateStatus,
-        courier_name: courierName.trim() || undefined,
-        tracking_id: trackingId.trim() || undefined,
-        notes: trackingNotes.trim() || DEFAULT_STATUS_NOTES[updateStatus] || `Order status marked as ${updateStatus}`,
+        courier_name: cleanCourier,
+        delivery_provider: cleanCourier,
+        tracking_id: cleanTrackingId,
+        awb_number: cleanTrackingId,
+        shipment_status: updateStatus,
+        estimated_delivery_date: cleanEdd,
+        tracking_url: cleanTrackingUrl,
+        shipped_at: isShippedStage && !selectedOrder.shipped_at ? updateTimeIso : selectedOrder.shipped_at,
+        delivered_at: isDeliveredStage && !selectedOrder.delivered_at ? updateTimeIso : selectedOrder.delivered_at,
+        notes: cleanNotes,
         update_time: updateTimeIso,
       });
 
@@ -302,16 +353,23 @@ export default function AdminOrdersPage() {
         const updatedOrder: Order = {
           ...selectedOrder,
           status: updateStatus,
-          courier_name: courierName.trim() || selectedOrder.courier_name,
-          tracking_id: trackingId.trim() || selectedOrder.tracking_id,
-          tracking_notes: trackingNotes.trim() || selectedOrder.tracking_notes,
+          shipment_status: updateStatus,
+          courier_name: cleanCourier || selectedOrder.courier_name,
+          delivery_provider: cleanCourier || selectedOrder.delivery_provider,
+          tracking_id: cleanTrackingId || selectedOrder.tracking_id,
+          awb_number: cleanTrackingId || selectedOrder.awb_number,
+          estimated_delivery_date: cleanEdd ?? selectedOrder.estimated_delivery_date,
+          tracking_url: cleanTrackingUrl ?? selectedOrder.tracking_url,
+          shipped_at: isShippedStage && !selectedOrder.shipped_at ? updateTimeIso : selectedOrder.shipped_at,
+          delivered_at: isDeliveredStage && !selectedOrder.delivered_at ? updateTimeIso : selectedOrder.delivered_at,
+          tracking_notes: cleanNotes,
           updated_at: updateTimeIso,
           tracking_history: updatedHistory,
         };
 
         setSelectedOrder(updatedOrder);
         setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? updatedOrder : o)));
-        setUpdateSuccessMsg(`Tracking update saved! Order is now ${updateStatus}.`);
+        setUpdateSuccessMsg(`Delivery update saved! Order is now ${updateStatus} and synced to the customer's account.`);
         if (res.syncedToDb === false && res.error) {
           setUpdateWarningMsg(`Saved locally, but Supabase sync reported: ${res.error}`);
         }
@@ -320,396 +378,12 @@ export default function AdminOrdersPage() {
         setTrackingNotes(DEFAULT_STATUS_NOTES[nextAfter] || '');
 
         // Refresh list
-        fetchOrdersList();
+        fetchOrdersList(true);
       }
     } catch (err) {
       console.error('Failed to add tracking update:', err);
     } finally {
       setSavingUpdate(false);
-    }
-  };
-
-  // Delhivery One: Create Shipment & Generate AWB
-  const handleShipWithDelhivery = async (ord: Order) => {
-    const existingAwb = ord.awb_number || ord.tracking_id;
-    if (existingAwb && ord.status !== 'Cancelled' && ord.shipment_status !== 'Cancelled') {
-      setDelhiveryFeedback({
-        text: `Shipment already created for ${ord.order_number} (AWB: ${existingAwb}).`,
-        isError: true,
-      });
-      return;
-    }
-    setDelhiveryBusy('manifest');
-    setDelhiveryFeedback(null);
-    try {
-      const totalQty = ord.items?.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) || 1;
-      const itemsSummary =
-        ord.items?.map((i) => `${i.name} (${i.selectedSize}) x${i.quantity}`).join(', ') ||
-        'KOSKOOL School Footwear';
-
-      const resp = await fetch('/api/delhivery/shipment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId: ord.id,
-          orderNumber: ord.order_number,
-          customerName: ord.customer_name,
-          customerPhone: ord.customer_phone,
-          deliveryAddress: ord.delivery_address,
-          city: ord.city,
-          state: ord.state,
-          pincode: ord.pincode,
-          paymentMethod: ord.payment_method === 'cod' ? 'COD' : 'Pre-paid',
-          totalAmount: ord.total_amount,
-          itemsSummary,
-          quantity: totalQty,
-          weightGrams: delhiveryWeightGrams,
-          shippingMode: delhiveryMode,
-        }),
-      });
-
-      const json = await resp.json();
-      if (!resp.ok || !json?.success || !json?.data?.waybill) {
-        throw new Error(json?.error || 'Delhivery did not return an AWB number.');
-      }
-
-      const awb = String(json.data.waybill);
-      const trackingUrl =
-        json.data.trackingUrl || `https://www.delhivery.com/track/package/${encodeURIComponent(awb)}`;
-      const shipmentId = String(json.data.uploadWbn || awb);
-      const nowIso = new Date().toISOString();
-      const note = `Manifested with Delhivery One (${delhiveryMode === 'S' ? 'Surface' : 'Express'}). AWB: ${awb}`;
-
-      const res = await addOrderTrackingUpdate(ord.id, {
-        status: 'Ready to Ship',
-        courier_name: 'Delhivery One',
-        tracking_id: awb,
-        delivery_provider: 'Delhivery One',
-        shipment_id: shipmentId,
-        awb_number: awb,
-        shipment_status: 'Manifested',
-        raw_status: 'Manifested',
-        tracking_url: trackingUrl,
-        notes: note,
-        update_time: nowIso,
-      });
-
-      if (res.success && res.trackingRecord) {
-        const updatedOrder: Order = {
-          ...ord,
-          status: 'Ready to Ship',
-          courier_name: 'Delhivery One',
-          tracking_id: awb,
-          delivery_provider: 'Delhivery One',
-          shipment_id: shipmentId,
-          awb_number: awb,
-          shipment_status: 'Manifested',
-          tracking_url: trackingUrl,
-          tracking_notes: note,
-          updated_at: nowIso,
-          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
-        };
-        setSelectedOrder(updatedOrder);
-        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updatedOrder : o)));
-        setCourierName('Delhivery One');
-        setTrackingId(awb);
-      }
-
-      setDelhiveryFeedback({
-        text: `Shipment manifested on Delhivery One! Waybill / AWB: ${awb}`,
-      });
-      setToastMsg({ text: `${ord.order_number} manifested • AWB ${awb}` });
-      setTimeout(() => setToastMsg(null), 5000);
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Delhivery shipment creation failed.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
-    }
-  };
-
-  // Delhivery One: Sync Live Tracking Status & Scans
-  const handleSyncDelhiveryTracking = async (ord: Order) => {
-    const waybill = (ord.awb_number || ord.tracking_id)?.trim();
-    if (!waybill && !ord.order_number) return;
-    setDelhiveryBusy('track');
-    setDelhiveryFeedback(null);
-    try {
-      const qs = waybill
-        ? `waybill=${encodeURIComponent(waybill)}`
-        : `orderNumber=${encodeURIComponent(ord.order_number)}`;
-      const resp = await fetch(`/api/delhivery/track?${qs}`);
-      const json = await resp.json();
-      if (!resp.ok || !json?.success || !json?.data) {
-        throw new Error(json?.error || 'Could not retrieve Delhivery tracking.');
-      }
-      const trk: DelhiveryTrackingResult = json.data;
-      setDelhiveryLiveTrack(trk);
-
-      const resolvedAwb = trk.waybill || waybill || '';
-      const eventIso = trk.statusDateTime
-        ? new Date(trk.statusDateTime).toISOString()
-        : new Date().toISOString();
-      const note = `Delhivery Scan: ${trk.currentStatus}${trk.statusLocation ? ` @ ${trk.statusLocation}` : ''}${trk.instructions ? ` — ${trk.instructions}` : ''}`;
-      const isShippedStage = ['Picked Up', 'In Transit', 'Shipped', 'Out for Delivery'].includes(
-        trk.mappedOrderStatus
-      );
-      const isDeliveredStage = trk.mappedOrderStatus === 'Delivered';
-
-      const res = await addOrderTrackingUpdate(ord.id, {
-        status: trk.mappedOrderStatus,
-        courier_name: ord.courier_name || 'Delhivery One',
-        tracking_id: resolvedAwb,
-        delivery_provider: ord.delivery_provider || 'Delhivery One',
-        awb_number: resolvedAwb,
-        shipment_status: trk.currentStatus,
-        raw_status: trk.currentStatus,
-        status_location: trk.statusLocation,
-        tracking_url: resolvedAwb
-          ? `https://www.delhivery.com/track/package/${encodeURIComponent(resolvedAwb)}`
-          : ord.tracking_url,
-        estimated_delivery_date: trk.expectedDeliveryDate || ord.estimated_delivery_date,
-        shipped_at: isShippedStage && !ord.shipped_at ? eventIso : ord.shipped_at,
-        delivered_at: isDeliveredStage && !ord.delivered_at ? eventIso : ord.delivered_at,
-        notes: note,
-        update_time: eventIso,
-      });
-
-      if (res.success && res.trackingRecord) {
-        const updatedOrder: Order = {
-          ...ord,
-          status: trk.mappedOrderStatus,
-          courier_name: ord.courier_name || 'Delhivery One',
-          delivery_provider: ord.delivery_provider || 'Delhivery One',
-          tracking_id: resolvedAwb || ord.tracking_id,
-          awb_number: resolvedAwb || ord.awb_number,
-          shipment_status: trk.currentStatus,
-          estimated_delivery_date: trk.expectedDeliveryDate || ord.estimated_delivery_date,
-          shipped_at: isShippedStage && !ord.shipped_at ? eventIso : ord.shipped_at,
-          delivered_at: isDeliveredStage && !ord.delivered_at ? eventIso : ord.delivered_at,
-          tracking_notes: note,
-          updated_at: new Date().toISOString(),
-          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
-        };
-        setSelectedOrder(updatedOrder);
-        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updatedOrder : o)));
-      }
-
-      setDelhiveryFeedback({
-        text: `Synced live status: ${trk.currentStatus} (${trk.statusLocation || 'Delhivery Network'})`,
-      });
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Unable to sync Delhivery tracking.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
-    }
-  };
-
-  // Delhivery One: Fetch & Print Packing Slip / Shipping Label
-  const handlePrintDelhiveryLabel = async (ord: Order) => {
-    if (!ord.tracking_id) return;
-    setDelhiveryBusy('label');
-    setDelhiveryFeedback(null);
-    try {
-      const resp = await fetch(`/api/delhivery/label?waybill=${encodeURIComponent(ord.tracking_id)}`);
-      const json = await resp.json();
-      if (!resp.ok || !json?.success) {
-        throw new Error(json?.error || 'Unable to fetch packing slip.');
-      }
-
-      const pkg = json.data;
-      if (pkg?.pdf_download_link) {
-        window.open(pkg.pdf_download_link, '_blank', 'noopener,noreferrer');
-        setDelhiveryFeedback({ text: 'Opened Delhivery PDF shipping label in a new tab.' });
-        return;
-      }
-
-      const printWin = window.open('', '_blank', 'width=680,height=820');
-      if (printWin) {
-        const barcodeImg = pkg?.barcode
-          ? `<img src="${pkg.barcode}" alt="Barcode" style="max-width:260px;height:60px;object-fit:contain;" />`
-          : `<div style="font-family:monospace;font-size:18px;font-weight:900;letter-spacing:2px;border:2px solid #000;padding:8px 12px;display:inline-block;">${ord.tracking_id}</div>`;
-        printWin.document.write(`
-          <html>
-            <head>
-              <title>Delhivery Shipping Label - ${ord.order_number}</title>
-              <style>
-                body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
-                .box { border: 2px solid #111; padding: 18px; max-width: 440px; margin: 0 auto; }
-                .row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 10px; }
-                .muted { font-size: 11px; color: #555; text-transform: uppercase; font-weight: 700; }
-                .big { font-size: 15px; font-weight: 900; }
-                @media print { button { display: none; } }
-              </style>
-            </head>
-            <body>
-              <div class="box">
-                <div class="row">
-                  <div>
-                    <div class="muted">DELHIVERY ONE</div>
-                    <div class="big">${pkg?.sort_code || 'EXPRESS'}</div>
-                  </div>
-                  <div style="text-align:right">
-                    <div class="muted">PAYMENT</div>
-                    <div class="big">${ord.payment_method === 'cod' ? `COD: ₹${ord.total_amount}` : 'PRE-PAID'}</div>
-                  </div>
-                </div>
-                <div style="text-align:center; padding: 10px 0; border-bottom:1px solid #ddd; margin-bottom:10px;">
-                  ${barcodeImg}
-                  <div style="font-family:monospace;font-size:12px;margin-top:4px;">AWB: ${ord.tracking_id}</div>
-                </div>
-                <div style="margin-bottom:12px;">
-                  <div class="muted">DELIVER TO</div>
-                  <div class="big">${pkg?.name || ord.customer_name}</div>
-                  <div style="font-size:13px;line-height:1.4;">
-                    ${pkg?.address || ord.delivery_address}<br/>
-                    ${pkg?.destination || `${ord.city}, ${ord.state}`} - <strong>${pkg?.pin || ord.pincode}</strong><br/>
-                    Phone: ${ord.customer_phone}
-                  </div>
-                </div>
-                <div style="border-top:1px solid #ddd;padding-top:10px;font-size:12px;">
-                  <div class="muted">SHIPPED BY</div>
-                  <strong>KOSKOOL Footwear</strong> • Order: ${ord.order_number}<br/>
-                  Sector 2, Bawana Industrial Area, Delhi - 110039
-                </div>
-              </div>
-              <div style="text-align:center;margin-top:16px;">
-                <button onclick="window.print()" style="padding:10px 20px;font-weight:bold;cursor:pointer;">Print Shipping Label</button>
-              </div>
-            </body>
-          </html>
-        `);
-        printWin.document.close();
-      }
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Unable to generate Delhivery label.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
-    }
-  };
-
-  // Delhivery One: Schedule First-Mile Pickup
-  const handleScheduleDelhiveryPickup = async () => {
-    setDelhiveryBusy('pickup');
-    setDelhiveryFeedback(null);
-    try {
-      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-      const resp = await fetch('/api/delhivery/pickup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pickupDate: tomorrow,
-          pickupTime: '14:00:00',
-          expectedPackageCount: 1,
-        }),
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json?.success) {
-        throw new Error(json?.error || 'Pickup request failed.');
-      }
-      setDelhiveryFeedback({
-        text: `Pickup scheduled for ${tomorrow} (2:00 PM)${json?.data?.pickupId ? ` • Pickup ID: ${json.data.pickupId}` : ''}`,
-      });
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Unable to schedule Delhivery pickup.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
-    }
-  };
-
-  // Delhivery One: Edit Manifested Shipment Details
-  const handleEditDelhiveryShipment = async (ord: Order) => {
-    if (!ord.tracking_id) return;
-    setDelhiveryBusy('edit');
-    setDelhiveryFeedback(null);
-    try {
-      const resp = await fetch('/api/delhivery/edit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          waybill: ord.tracking_id,
-          pt: editPt,
-          cod: editPt === 'COD' ? editCod : 0,
-          gm: editGm,
-          shipment_height: editHeight,
-        }),
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json?.success) {
-        throw new Error(json?.error || 'Shipment update failed.');
-      }
-      setShowDelhiveryEdit(false);
-      setDelhiveryFeedback({
-        text: `Updated AWB ${ord.tracking_id} on Delhivery (${editGm}g, ${editPt}).`,
-      });
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Unable to edit Delhivery shipment.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
-    }
-  };
-
-  // Delhivery One: Cancel Shipment
-  const handleCancelDelhiveryShipment = async (ord: Order) => {
-    if (!ord.tracking_id) return;
-    if (!confirm(`Cancel Delhivery shipment AWB ${ord.tracking_id}?`)) return;
-    setDelhiveryBusy('cancel');
-    setDelhiveryFeedback(null);
-    try {
-      const resp = await fetch('/api/delhivery/cancel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ waybill: ord.tracking_id }),
-      });
-      const json = await resp.json();
-      if (!resp.ok || !json?.success) {
-        throw new Error(json?.error || 'Cancellation failed.');
-      }
-      const res = await addOrderTrackingUpdate(ord.id, {
-        status: 'Cancelled',
-        courier_name: ord.courier_name || 'Delhivery One',
-        tracking_id: ord.tracking_id,
-        delivery_provider: ord.delivery_provider || 'Delhivery One',
-        awb_number: ord.awb_number || ord.tracking_id,
-        shipment_status: 'Cancelled',
-        raw_status: 'Cancelled',
-        notes: `Delhivery shipment AWB ${ord.tracking_id} cancelled by administrator.`,
-      });
-      if (res.success && res.trackingRecord) {
-        const updated: Order = {
-          ...ord,
-          status: 'Cancelled',
-          shipment_status: 'Cancelled',
-          tracking_notes: `Delhivery shipment AWB ${ord.tracking_id} cancelled by administrator.`,
-          tracking_history: [...(ord.tracking_history || []), res.trackingRecord],
-        };
-        setSelectedOrder(updated);
-        setOrders((prev) => prev.map((o) => (o.id === ord.id ? updated : o)));
-      }
-      setDelhiveryFeedback({
-        text: `Delhivery shipment AWB ${ord.tracking_id} cancelled.`,
-      });
-    } catch (err: any) {
-      setDelhiveryFeedback({
-        text: err?.message || 'Unable to cancel Delhivery shipment.',
-        isError: true,
-      });
-    } finally {
-      setDelhiveryBusy(null);
     }
   };
 
@@ -747,14 +421,28 @@ export default function AdminOrdersPage() {
           </p>
         </div>
 
-        {/* Stats */}
-        <div className="flex items-center gap-2">
+        {/* Stats & Refresh */}
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-gray-500 bg-white px-3 py-1.5 rounded-xl border border-gray-200 shadow-sm">
             Total Orders: {orders.length}
           </span>
           <span className="text-xs font-bold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-            Pending / Placed: {orders.filter((o) => o.status === 'Order Placed' || o.status === 'Pending').length}
+            New / To Process:{' '}
+            {
+              orders.filter((o) =>
+                ['Order Placed', 'Pending', 'Confirmed', 'Order Confirmed'].includes(o.status)
+              ).length
+            }
           </span>
+          <button
+            type="button"
+            onClick={() => fetchOrdersList(false)}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-navy-950 bg-white hover:bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-200 shadow-sm transition disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
@@ -865,13 +553,22 @@ export default function AdminOrdersPage() {
 
                     <td className="py-3.5 px-4">
                       <span className="font-black text-navy-950 block text-sm">₹{ord.total_amount}</span>
-                      <span className="text-[10px] uppercase font-bold text-gray-500">
+                      <span
+                        className={`text-[10px] uppercase font-bold block ${
+                          ord.payment_method === 'razorpay' ? 'text-emerald-700' : 'text-gray-500'
+                        }`}
+                      >
                         {ord.payment_method === 'cod'
                           ? 'Cash on Delivery'
                           : ord.payment_method === 'razorpay'
                           ? `Razorpay (${ord.payment_status || 'Paid'})`
                           : ord.payment_method}
                       </span>
+                      {ord.razorpay_payment_id && (
+                        <span className="text-[10px] font-mono text-gray-400 block">
+                          {ord.razorpay_payment_id}
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -884,14 +581,13 @@ export default function AdminOrdersPage() {
                       </span>
                       {(ord.delivery_provider || ord.courier_name || ord.awb_number || ord.tracking_id) && (
                         <span className="block text-[10px] text-gray-500 font-mono mt-1">
-                          {ord.delivery_provider || ord.courier_name || 'Courier'}
+                          {ord.delivery_provider || ord.courier_name || 'Manual Dispatch'}
                           {(ord.awb_number || ord.tracking_id) ? ` • ${ord.awb_number || ord.tracking_id}` : ''}
                         </span>
                       )}
-                      {ord.shipment_status && (
-                        <span className="block text-[10px] font-bold text-brand-700 mt-0.5">
-                          Courier: {ord.shipment_status}
-                          {ord.estimated_delivery_date ? ` • EDD: ${ord.estimated_delivery_date}` : ''}
+                      {ord.estimated_delivery_date && (
+                        <span className="block text-[10px] font-bold text-emerald-700 mt-0.5">
+                          EDD: {ord.estimated_delivery_date}
                         </span>
                       )}
                     </td>
@@ -1146,13 +842,19 @@ export default function AdminOrdersPage() {
                       : selectedOrder.payment_method === 'razorpay'
                       ? 'Razorpay Online'
                       : selectedOrder.payment_method}{' '}
-                    ({selectedOrder.payment_status || 'Pending'})
+                    ({selectedOrder.payment_status || (selectedOrder.payment_method === 'razorpay' ? 'Paid' : 'Pending')})
                   </span>
                 </div>
                 {selectedOrder.razorpay_payment_id && (
                   <div className="flex justify-between text-[11px] text-gray-500">
                     <span>Razorpay Payment ID</span>
                     <span className="font-mono font-bold text-emerald-700">{selectedOrder.razorpay_payment_id}</span>
+                  </div>
+                )}
+                {selectedOrder.razorpay_order_id && (
+                  <div className="flex justify-between text-[11px] text-gray-500">
+                    <span>Razorpay Order ID</span>
+                    <span className="font-mono font-bold text-gray-700">{selectedOrder.razorpay_order_id}</span>
                   </div>
                 )}
               </div>
@@ -1208,238 +910,21 @@ export default function AdminOrdersPage() {
               </div>
             </div>
 
-            {/* Delhivery One Automated Courier Dispatch */}
-            <div className="p-5 bg-gradient-to-br from-red-50/70 to-orange-50/40 rounded-3xl border border-red-200/80 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                    <Package className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider">
-                      Delhivery One Dispatch (one.delhivery.com)
-                    </h3>
-                    <p className="text-[11px] text-gray-600">
-                      {(selectedOrder.awb_number || selectedOrder.tracking_id)
-                        ? `AWB: ${selectedOrder.awb_number || selectedOrder.tracking_id} • ${selectedOrder.delivery_provider || selectedOrder.courier_name || 'Delhivery One'}${selectedOrder.shipment_status ? ` • Status: ${selectedOrder.shipment_status}` : ''}${selectedOrder.estimated_delivery_date ? ` • EDD: ${selectedOrder.estimated_delivery_date}` : ''}`
-                        : 'Create live Delhivery shipment, generate AWB, print label & sync live tracking.'}
-                    </p>
-                  </div>
-                </div>
-                {(selectedOrder.awb_number || selectedOrder.tracking_id) && (
-                  <a
-                    href={selectedOrder.tracking_url || `https://www.delhivery.com/track/package/${encodeURIComponent(selectedOrder.awb_number || selectedOrder.tracking_id || '')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-gray-200 text-[11px] font-bold text-navy-950 hover:border-red-300 transition self-start sm:self-auto"
-                  >
-                    <span>Delhivery Portal</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+            {/* Manual Delivery Mode Banner */}
+            <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-blue-950">
+              <div>
+                <span className="font-black uppercase text-[10px] tracking-wider text-blue-700 block">
+                  Manual Delivery Management Active
+                </span>
+                <span className="text-[11px] text-blue-900">
+                  Courier API is suspended for the next update. All delivery stages, courier names, and tracking IDs updated here sync directly to the customer&apos;s Account &amp; Track Order view.
+                </span>
               </div>
-
-              {delhiveryFeedback && (
-                <div
-                  className={`p-3 rounded-xl border text-xs font-medium flex items-center gap-2 ${
-                    delhiveryFeedback.isError
-                      ? 'bg-red-50 border-red-200 text-red-800'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  }`}
-                >
-                  {delhiveryFeedback.isError ? (
-                    <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  )}
-                  <span>{delhiveryFeedback.text}</span>
-                </div>
-              )}
-
-              {!selectedOrder.tracking_id ? (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 text-xs">
-                  <div className="w-full sm:w-36">
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Weight (grams)
-                    </label>
-                    <input
-                      type="number"
-                      min={100}
-                      step={50}
-                      value={delhiveryWeightGrams}
-                      onChange={(e) =>
-                        setDelhiveryWeightGrams(Math.max(100, Number(e.target.value) || 600))
-                      }
-                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-navy-950"
-                    />
-                  </div>
-                  <div className="w-full sm:w-36">
-                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                      Service Mode
-                    </label>
-                    <select
-                      value={delhiveryMode}
-                      onChange={(e) => setDelhiveryMode(e.target.value === 'S' ? 'S' : 'E')}
-                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950"
-                    >
-                      <option value="E">Express (Air)</option>
-                      <option value="S">Surface</option>
-                    </select>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={delhiveryBusy !== null || selectedOrder.status === 'Cancelled'}
-                    onClick={() => handleShipWithDelhivery(selectedOrder)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-black shadow-md transition disabled:opacity-50"
-                  >
-                    <Truck className="w-4 h-4" />
-                    <span>
-                      {delhiveryBusy === 'manifest'
-                        ? 'Creating Delhivery AWB...'
-                        : 'Ship via Delhivery (Generate AWB)'}
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={delhiveryBusy !== null}
-                    onClick={() => handleSyncDelhiveryTracking(selectedOrder)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold transition disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${delhiveryBusy === 'track' ? 'animate-spin' : ''}`} />
-                    <span>{delhiveryBusy === 'track' ? 'Syncing...' : 'Sync Live Tracking'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={delhiveryBusy !== null}
-                    onClick={() => handlePrintDelhiveryLabel(selectedOrder)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{delhiveryBusy === 'label' ? 'Loading...' : 'Print Shipping Label'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={delhiveryBusy !== null}
-                    onClick={handleScheduleDelhiveryPickup}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
-                  >
-                    <Truck className="w-3.5 h-3.5 text-brand-600" />
-                    <span>{delhiveryBusy === 'pickup' ? 'Scheduling...' : 'Request Pickup'}</span>
-                  </button>
-                  {selectedOrder.status !== 'Cancelled' && selectedOrder.status !== 'Delivered' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={delhiveryBusy !== null}
-                        onClick={() => setShowDelhiveryEdit((v) => !v)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 border border-gray-200 text-navy-950 text-xs font-bold transition disabled:opacity-50"
-                      >
-                        <span>{showDelhiveryEdit ? 'Close Edit' : 'Edit AWB'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={delhiveryBusy !== null}
-                        onClick={() => handleCancelDelhiveryShipment(selectedOrder)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-600 text-xs font-bold transition disabled:opacity-50"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                        <span>{delhiveryBusy === 'cancel' ? 'Cancelling...' : 'Cancel AWB'}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {selectedOrder.tracking_id && showDelhiveryEdit && (
-                <div className="p-3.5 bg-white rounded-2xl border border-gray-200 space-y-3 text-xs">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Weight (g)</label>
-                      <input
-                        type="number"
-                        min={50}
-                        value={editGm}
-                        onChange={(e) => setEditGm(Math.max(50, Number(e.target.value) || 500))}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Height (cm)</label>
-                      <input
-                        type="number"
-                        min={1}
-                        step="0.1"
-                        value={editHeight}
-                        onChange={(e) => setEditHeight(Math.max(1, Number(e.target.value) || 12))}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Payment Type</label>
-                      <select
-                        value={editPt}
-                        onChange={(e) => setEditPt(e.target.value === 'COD' ? 'COD' : 'Pre-paid')}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-bold text-navy-950"
-                      >
-                        <option value="Pre-paid">Pre-paid</option>
-                        <option value="COD">COD</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-600 mb-1">COD Amount (₹)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={editPt !== 'COD'}
-                        value={editCod}
-                        onChange={(e) => setEditCod(Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 font-mono font-bold text-navy-950 disabled:opacity-50"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={delhiveryBusy !== null}
-                      onClick={() => handleEditDelhiveryShipment(selectedOrder)}
-                      className="px-4 py-1.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold transition disabled:opacity-50"
-                    >
-                      {delhiveryBusy === 'edit' ? 'Updating...' : 'Apply Delhivery AWB Changes'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {delhiveryLiveTrack && (
-                <div className="p-3 bg-white rounded-2xl border border-gray-200 text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-navy-950">
-                      Live Delhivery Status: {delhiveryLiveTrack.currentStatus}
-                    </span>
-                    {delhiveryLiveTrack.expectedDeliveryDate && (
-                      <span className="text-[11px] font-bold text-emerald-700">
-                        EDD: {delhiveryLiveTrack.expectedDeliveryDate}
-                      </span>
-                    )}
-                  </div>
-                  {delhiveryLiveTrack.scans.length > 0 && (
-                    <div className="space-y-1 max-h-28 overflow-y-auto text-[11px] text-gray-600">
-                      {delhiveryLiveTrack.scans.slice(0, 5).map((sc, idx) => (
-                        <div key={idx} className="flex justify-between gap-2 border-t border-gray-100 pt-1">
-                          <span>
-                            <strong>{sc.status}</strong> — {sc.location}
-                          </span>
-                          <span className="font-mono text-gray-400 shrink-0">
-                            {sc.scanDateTime ? new Date(sc.scanDateTime).toLocaleDateString() : ''}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {selectedOrder.estimated_delivery_date && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-[11px] font-bold text-emerald-700 shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>EDD: {selectedOrder.estimated_delivery_date}</span>
+                </span>
               )}
             </div>
 
@@ -1448,10 +933,10 @@ export default function AdminOrdersPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-black uppercase text-navy-950 tracking-wider">
-                    Detailed Shipment Update (Courier, AWB &amp; Custom Notes)
+                    Manual Delivery &amp; Shipment Update
                   </h3>
                   <p className="text-[11px] text-gray-600">
-                    Adds a timestamped tracking update visible on the customer&apos;s Track Order &amp; Account pages.
+                    Record delivery stage, courier partner, tracking ID, estimated delivery, and notes for the customer&apos;s account.
                   </p>
                 </div>
                 <Truck className="w-5 h-5 text-brand-600" />
@@ -1528,7 +1013,7 @@ export default function AdminOrdersPage() {
                       type="text"
                       value={courierName}
                       onChange={(e) => setCourierName(e.target.value)}
-                      placeholder="e.g. Delhivery Express"
+                      placeholder="e.g. Bawana Factory Fleet / Blue Dart"
                       className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
                     />
                     <div className="flex gap-1 flex-wrap pt-1.5">
@@ -1549,18 +1034,45 @@ export default function AdminOrdersPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Tracking ID / AWB Number (If available)
-                    </label>
-                    <input
-                      type="text"
-                      value={trackingId}
-                      onChange={(e) => setTrackingId(e.target.value)}
-                      placeholder="e.g. DEL-84920194"
-                      className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    />
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Tracking ID / AWB Number (If available)
+                      </label>
+                      <input
+                        type="text"
+                        value={trackingId}
+                        onChange={(e) => setTrackingId(e.target.value)}
+                        placeholder="e.g. KS-TRK-849201"
+                        className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Estimated Delivery Date (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={estimatedDeliveryDate}
+                        onChange={(e) => setEstimatedDeliveryDate(e.target.value)}
+                        placeholder="e.g. 5 Dec 2026 or 2-3 Days"
+                        className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
+                      />
+                    </div>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    External Tracking Link (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={trackingUrl}
+                    onChange={(e) => setTrackingUrl(e.target.value)}
+                    placeholder="https://... (optional courier tracking URL)"
+                    className="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
+                  />
                 </div>
 
                 <div>

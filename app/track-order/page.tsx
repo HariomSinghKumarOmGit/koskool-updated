@@ -4,23 +4,16 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Search,
-  PackageCheck,
   Truck,
-  MapPin,
-  Building,
-  ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
   Check,
   Navigation,
-  Clock,
   ExternalLink,
   RefreshCw,
   XCircle,
+  AlertCircle,
 } from 'lucide-react';
 import { getOrderByIdOrNumber, Order, OrderStatus } from '@/services/api';
 import { supabase } from '@/lib/supabase';
-import type { DelhiveryTrackingResult } from '@/lib/delhiveryTypes';
 
 const ORDER_STEPS: OrderStatus[] = [
   'Pending',
@@ -58,29 +51,6 @@ function TrackOrderContent() {
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [delhiveryTrack, setDelhiveryTrack] = useState<DelhiveryTrackingResult | null>(null);
-  const [loadingDelhivery, setLoadingDelhivery] = useState(false);
-
-  const fetchLiveDelhivery = async (waybill?: string, orderRef?: string) => {
-    if (!waybill && !orderRef) return;
-    setLoadingDelhivery(true);
-    try {
-      const qs = waybill
-        ? `waybill=${encodeURIComponent(waybill)}`
-        : `orderNumber=${encodeURIComponent(orderRef || '')}`;
-      const res = await fetch(`/api/delhivery/track?${qs}`);
-      const json = await res.json();
-      if (res.ok && json?.success && json.data) {
-        setDelhiveryTrack(json.data);
-      } else {
-        setDelhiveryTrack(null);
-      }
-    } catch {
-      setDelhiveryTrack(null);
-    } finally {
-      setLoadingDelhivery(false);
-    }
-  };
 
   // Automatically track if orderId was passed in URL query
   useEffect(() => {
@@ -94,7 +64,6 @@ function TrackOrderContent() {
     if (!silent) {
       setNotFound(false);
       setLoading(true);
-      setDelhiveryTrack(null);
     } else {
       setRefreshing(true);
     }
@@ -104,37 +73,9 @@ function TrackOrderContent() {
       if (order) {
         setOrderData(order);
         setNotFound(false);
-        const isDelhivery =
-          order.tracking_id &&
-          (!order.courier_name || order.courier_name.toLowerCase().includes('delhivery'));
-        if (isDelhivery) {
-          fetchLiveDelhivery(order.tracking_id, order.order_number);
-        } else if (order.order_number) {
-          // Also check by orderNumber in case manifested without local cache
-          fetchLiveDelhivery(undefined, order.order_number);
-        }
-      } else {
-        // Fallback: if user typed a Delhivery AWB directly, try tracking on Delhivery
-        const clean = orderIdToTrack.trim();
-        let foundViaAwb = false;
-        if (/^\d{10,20}$/.test(clean)) {
-          try {
-            const res = await fetch(`/api/delhivery/track?waybill=${encodeURIComponent(clean)}`);
-            const json = await res.json();
-            if (res.ok && json?.success && json.data) {
-              setDelhiveryTrack(json.data);
-              setOrderData(null);
-              setNotFound(false);
-              foundViaAwb = true;
-            }
-          } catch {
-            // ignore
-          }
-        }
-        if (!foundViaAwb && !silent) {
-          setOrderData(null);
-          setNotFound(true);
-        }
+      } else if (!silent) {
+        setOrderData(null);
+        setNotFound(true);
       }
     } catch {
       if (!silent) {
@@ -268,11 +209,11 @@ function TrackOrderContent() {
           <form onSubmit={handleTrackSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Order ID or Delhivery AWB *</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Order ID or Tracking Number *</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. KS-849201 or Delhivery AWB"
+                  placeholder="e.g. KS-849201 or Tracking ID"
                   value={orderNumber}
                   onChange={(e) => setOrderNumber(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-xs text-navy-950 font-bold focus:outline-none focus:ring-1 focus:ring-brand-500 uppercase font-mono"
@@ -347,7 +288,12 @@ function TrackOrderContent() {
                     </button>
                   </div>
                   <span className="text-[11px] text-gray-400 block pt-0.5">
-                    Amount: <strong className="text-navy-950">₹{orderData.total_amount}</strong> ({orderData.items.length} items)
+                    Amount: <strong className="text-navy-950">₹{orderData.total_amount}</strong> ({orderData.items.length} items) •{' '}
+                    <strong className="uppercase">
+                      {orderData.payment_method === 'razorpay'
+                        ? `Razorpay (${orderData.payment_status || 'Paid'})`
+                        : 'COD'}
+                    </strong>
                   </span>
                 </div>
               </div>
@@ -367,106 +313,39 @@ function TrackOrderContent() {
                     Assigned Courier Service
                   </span>
                   <strong className="text-navy-950 block">
-                    {orderData.courier_name || 'Bawana Factory Express Dispatch'}
+                    {orderData.delivery_provider || orderData.courier_name || 'Bawana Factory Express Dispatch'}
                   </strong>
-                  {orderData.tracking_id ? (
+                  {orderData.tracking_id || orderData.awb_number ? (
                     <div className="space-y-1">
                       <span className="text-[11px] font-mono text-brand-600 font-bold block">
-                        Tracking / AWB: {orderData.tracking_id}
+                        Tracking / AWB: {orderData.awb_number || orderData.tracking_id}
                       </span>
-                      {(!orderData.courier_name ||
-                        orderData.courier_name.toLowerCase().includes('delhivery')) && (
+                      {orderData.estimated_delivery_date && (
+                        <span className="text-[11px] font-bold text-emerald-700 block">
+                          Estimated Delivery: {orderData.estimated_delivery_date}
+                        </span>
+                      )}
+                      {orderData.tracking_url && (
                         <a
-                          href={`https://www.delhivery.com/track/package/${encodeURIComponent(orderData.tracking_id)}`}
+                          href={orderData.tracking_url}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-navy-950 hover:text-brand-600 underline"
                         >
-                          <span>Track on Delhivery.com</span>
+                          <span>Track with Courier</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </div>
                   ) : (
-                    <span className="text-[11px] text-gray-400">AWB assigned upon courier intake</span>
+                    <span className="text-[11px] text-gray-400">
+                      {orderData.estimated_delivery_date
+                        ? `Estimated Delivery: ${orderData.estimated_delivery_date}`
+                        : 'Tracking number assigned upon dispatch'}
+                    </span>
                   )}
                 </div>
               </div>
-
-              {/* Live Delhivery One Scan Feed */}
-              {(loadingDelhivery || delhiveryTrack) && (
-                <div className="p-4 bg-gradient-to-br from-red-50/70 to-orange-50/40 rounded-2xl border border-red-200/70 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-red-600 block">
-                        Live Courier Feed • Delhivery One
-                      </span>
-                      {delhiveryTrack && (
-                        <h4 className="text-sm font-black text-navy-950">
-                          {delhiveryTrack.currentStatus}
-                          {delhiveryTrack.statusLocation ? ` — ${delhiveryTrack.statusLocation}` : ''}
-                        </h4>
-                      )}
-                    </div>
-                    {delhiveryTrack?.waybill && (
-                      <span className="text-[11px] font-mono font-bold bg-white px-2.5 py-1 rounded-lg border border-red-200 text-navy-950">
-                        AWB: {delhiveryTrack.waybill}
-                      </span>
-                    )}
-                  </div>
-
-                  {loadingDelhivery && !delhiveryTrack ? (
-                    <p className="text-xs text-gray-600">Fetching live scans from Delhivery...</p>
-                  ) : delhiveryTrack ? (
-                    <>
-                      <div className="flex flex-wrap gap-3 text-[11px] text-gray-700">
-                        {delhiveryTrack.origin && (
-                          <span>Origin: <strong>{delhiveryTrack.origin}</strong></span>
-                        )}
-                        {delhiveryTrack.destination && (
-                          <span>Destination: <strong>{delhiveryTrack.destination}</strong></span>
-                        )}
-                        {delhiveryTrack.expectedDeliveryDate && (
-                          <span className="text-emerald-700 font-bold">
-                            Expected Delivery: {delhiveryTrack.expectedDeliveryDate}
-                          </span>
-                        )}
-                      </div>
-
-                      {delhiveryTrack.scans.length > 0 && (
-                        <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1">
-                          {delhiveryTrack.scans.map((sc, idx) => (
-                            <div
-                              key={idx}
-                              className="p-2.5 bg-white rounded-xl border border-gray-100 text-xs flex items-start justify-between gap-3"
-                            >
-                              <div>
-                                <strong className="text-navy-950">{sc.status}</strong>
-                                {sc.location && (
-                                  <span className="text-gray-500"> • {sc.location}</span>
-                                )}
-                                {sc.instructions && (
-                                  <p className="text-[11px] text-gray-500 mt-0.5">{sc.instructions}</p>
-                                )}
-                              </div>
-                              {sc.scanDateTime && (
-                                <span className="text-[10px] font-mono text-gray-400 shrink-0">
-                                  {new Date(sc.scanDateTime).toLocaleString([], {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  ) : null}
-                </div>
-              )}
 
               {/* GPS Coordinates link if present */}
               {orderData.latitude && orderData.longitude && (
@@ -493,11 +372,13 @@ function TrackOrderContent() {
                   Delivery Timeline &amp; Factory Updates
                 </h4>
 
-                {orderData.status === 'Cancelled' ? (
+                {['Cancelled', 'Failed Delivery', 'RTO Initiated', 'Returned'].includes(
+                  orderData.status
+                ) ? (
                   <div className="p-4 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3">
                     <XCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                     <div className="space-y-1">
-                      <h5 className="text-xs font-black uppercase text-red-800">Order Cancelled</h5>
+                      <h5 className="text-xs font-black uppercase text-red-800">{orderData.status}</h5>
                       {orderData.updated_at && (
                         <span className="text-[10px] font-mono text-red-600 block">
                           {new Date(orderData.updated_at).toLocaleDateString([], {
@@ -563,8 +444,18 @@ function TrackOrderContent() {
                             </div>
 
                             {(() => {
-                              const stepTime = updateRecord?.update_time || (isCurrent ? orderData.updated_at : undefined);
-                              if (!stepTime) return null;
+                              const stepTime =
+                                updateRecord?.update_time ||
+                                (step === 'Pending'
+                                  ? orderData.created_at
+                                  : step === 'Shipped'
+                                  ? orderData.shipped_at
+                                  : step === 'Delivered'
+                                  ? orderData.delivered_at
+                                  : isCurrent
+                                  ? orderData.updated_at
+                                  : undefined);
+                              if (!stepTime || !isDone) return null;
                               return (
                                 <span className="text-[10px] text-gray-400 block font-mono">
                                   {new Date(stepTime).toLocaleDateString([], {
@@ -624,76 +515,6 @@ function TrackOrderContent() {
                   </div>
                 )}
               </div>
-            </div>
-          )}
-
-          {/* Standalone Delhivery AWB Tracking View */}
-          {!orderData && delhiveryTrack && (
-            <div className="pt-6 border-t border-gray-100 space-y-4 animate-fadeIn">
-              <div className="p-4 rounded-2xl bg-red-50/70 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase text-red-600 tracking-wider block">
-                    Delhivery One Live Shipment
-                  </span>
-                  <h3 className="text-base font-black text-navy-950">
-                    AWB: {delhiveryTrack.waybill}
-                  </h3>
-                  {delhiveryTrack.referenceNo && (
-                    <p className="text-xs text-gray-600">
-                      Order Reference: <strong className="font-mono">{delhiveryTrack.referenceNo}</strong>
-                    </p>
-                  )}
-                </div>
-                <span className="inline-block text-xs font-black uppercase px-3 py-1 rounded-full bg-white border border-red-200 text-navy-950 self-start sm:self-auto">
-                  {delhiveryTrack.currentStatus}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-3 text-xs text-gray-700">
-                {delhiveryTrack.origin && (
-                  <span>Origin: <strong>{delhiveryTrack.origin}</strong></span>
-                )}
-                {delhiveryTrack.destination && (
-                  <span>Destination: <strong>{delhiveryTrack.destination}</strong></span>
-                )}
-                {delhiveryTrack.expectedDeliveryDate && (
-                  <span className="text-emerald-700 font-bold">
-                    Expected Delivery: {delhiveryTrack.expectedDeliveryDate}
-                  </span>
-                )}
-              </div>
-
-              {delhiveryTrack.scans.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-black uppercase text-navy-950 tracking-wider">
-                    Delhivery Scan History ({delhiveryTrack.scans.length})
-                  </h4>
-                  {delhiveryTrack.scans.map((sc, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs flex items-start justify-between gap-3"
-                    >
-                      <div>
-                        <strong className="text-navy-950">{sc.status}</strong>
-                        {sc.location && <span className="text-gray-500"> • {sc.location}</span>}
-                        {sc.instructions && (
-                          <p className="text-[11px] text-gray-500 mt-0.5">{sc.instructions}</p>
-                        )}
-                      </div>
-                      {sc.scanDateTime && (
-                        <span className="text-[10px] font-mono text-gray-400 shrink-0">
-                          {new Date(sc.scanDateTime).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>

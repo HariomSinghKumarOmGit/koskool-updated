@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase';
 import {
   DEFAULT_DELHIVERY_SETTINGS,
+  DELHIVERY_INTEGRATION_SUSPENDED,
+  DELHIVERY_SUSPENDED_MESSAGE,
   DelhiveryManifestResult,
   DelhiveryRateResult,
   DelhiveryServiceabilityResult,
@@ -11,6 +13,16 @@ import {
 
 const PROD_BASE = 'https://track.delhivery.com';
 const STAGING_BASE = 'https://staging-express.delhivery.com';
+
+export function isDelhiverySuspended(): boolean {
+  return DELHIVERY_INTEGRATION_SUSPENDED;
+}
+
+export function assertDelhiveryActive(): void {
+  if (DELHIVERY_INTEGRATION_SUSPENDED) {
+    throw new Error(DELHIVERY_SUSPENDED_MESSAGE);
+  }
+}
 
 export function getDelhiveryToken(): string {
   const token = (process.env.DELHIVERY_API_TOKEN || '').trim();
@@ -48,6 +60,14 @@ export async function getServerDelhiverySettings(): Promise<DelhiverySettings> {
       (process.env.DELHIVERY_ORIGIN_PIN || '').trim() ||
       DEFAULT_DELHIVERY_SETTINGS.originPin,
   };
+
+  if (DELHIVERY_INTEGRATION_SUSPENDED) {
+    return {
+      ...envDefaults,
+      enabled: false,
+      autoManifestOnOrder: false,
+    };
+  }
 
   try {
     const { data, error } = await supabase
@@ -92,6 +112,7 @@ async function delhiveryFetch<T = any>(
     environment?: DelhiverySettings['environment'];
   } = {}
 ): Promise<T> {
+  assertDelhiveryActive();
   const token = getDelhiveryToken();
   const baseUrl = getDelhiveryBaseUrl(options.environment);
   const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;

@@ -170,6 +170,7 @@ export interface Order {
   delivered_at?: string;
   tracking_history?: OrderTrackingUpdate[];
   shipment_history?: ShipmentTrackingHistoryItem[];
+  _localOnly?: boolean;
   created_at: string;
   updated_at?: string;
 }
@@ -2052,39 +2053,339 @@ export async function setDefaultCustomerAddress(
 // ==========================================
 // 6. ORDERS & DELIVERIES API
 // ==========================================
+function extractMissingColumnFromDbError(message?: string): string | null {
+  if (!message) return null;
+  const pgrstMatch = message.match(/Could not find the '([^']+)' column/i);
+  if (pgrstMatch?.[1]) return pgrstMatch[1];
+  const pgMatch = message.match(/column "([^"]+)" of relation "[^"]+" does not exist/i);
+  if (pgMatch?.[1]) return pgMatch[1];
+  const pgDotMatch = message.match(/column [a-zA-Z0-9_]+\.([a-zA-Z0-9_]+) does not exist/i);
+  if (pgDotMatch?.[1]) return pgDotMatch[1];
+  return null;
+}
+
+function enrichOrderMetadata(raw: any): Order {
+  const notes = String(raw?.tracking_notes || '');
+  const paymentMethod = String(raw?.payment_method || 'cod').toLowerCase();
+
+  const extractedPaymentId =
+    raw?.razorpay_payment_id ||
+    notes.match(/Payment ID:\s*(pay_[A-Za-z0-9]+)/i)?.[1] ||
+    undefined;
+
+  const extractedRazorpayOrderId =
+    raw?.razorpay_order_id ||
+    notes.match(/Razorpay Order:\s*(order_[A-Za-z0-9]+)/i)?.[1] ||
+    undefined;
+
+  const isRazorpayPaid =
+    paymentMethod === 'razorpay' ||
+    Boolean(extractedPaymentId) ||
+    /Payment verified via Razorpay/i.test(notes);
+
+  const paymentStatus: 'Pending' | 'Paid' | 'Failed' =
+    raw?.payment_status === 'Paid' || raw?.payment_status === 'Failed' || raw?.payment_status === 'Pending'
+      ? raw.payment_status
+      : isRazorpayPaid
+      ? 'Paid'
+      : 'Pending';
+
+  const shippingAddr =
+    raw?.shipping_address ||
+    (raw?.delivery_address
+      ? {
+          name: raw.customer_name || 'Customer',
+          phone: raw.customer_phone || '',
+          street_area: raw.delivery_address || '',
+          city: raw.city || 'Delhi',
+          state: raw.state || 'Delhi',
+          pincode: raw.pincode || '',
+          country: 'India',
+          latitude: raw.latitude ?? null,
+          longitude: raw.longitude ?? null,
+        }
+      : undefined);
+
+  return {
+    ...raw,
+    payment_method: raw?.payment_method || 'cod',
+    payment_status: paymentStatus,
+    razorpay_order_id: extractedRazorpayOrderId,
+    razorpay_payment_id: extractedPaymentId,
+    shipping_address: shippingAddr,
+    billing_address: raw?.billing_address || shippingAddr,
+    items: Array.isArray(raw?.items) ? raw.items : [],
+  } as Order;
+}
+
+function normalizeStatusKey(status?: string): string {
+  const s = String(status || '').trim().toLowerCase();
+  if (s === 'order placed') return 'pending';
+  if (s === 'order confirmed') return 'confirmed';
+  if (s === 'packed') return 'processing';
+  if (s === 'picked up' || s === 'in transit') return 'shipped';
+  return s;
+}
+
 function buildSyncedTrackingHistory(
   order: Order,
   dbTracking?: OrderTrackingUpdate[] | null,
-  cachedOrder?: Order
+  cachedOrder?: Order,
+  shipmentHistory?: ShipmentTrackingHistoryItem[] | null
 ): OrderTrackingUpdate[] {
-  const baseHistory: OrderTrackingUpdate[] =
-    dbTracking && dbTracking.length > 0
-      ? dbTracking
-      : cachedOrder?.tracking_history && cachedOrder.tracking_history.length > 0
-      ? [...cachedOrder.tracking_history]
-      : order.tracking_history && order.tracking_history.length > 0
-      ? [...order.tracking_history]
-      : [];
+  const combined: OrderTrackingUpdate[] = [];
+  const seen = new Set<string>();
 
-  const lastEntry = baseHistory[baseHistory.length - 1];
+  const pushUnique = (entry: OrderTrackingUpdate) => {
+    const timeMs = new Date(entry.update_time || entry.created_at || Date.now()).getTime();
+    const bucket = Number.isFinite(timeMs) ? Math.floor(timeMs / 1000) : 0;
+    const key = `${normalizeStatusKey(entry.status)}|${bucket}|${(entry.notes || '').trim()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    combined.push(entry);
+  };
+
+  if (dbTracking && dbTracking.length > 0) {
+    dbTracking.forEach(pushUnique);
+  }
+
+  if (shipmentHistory && shipmentHistory.length > 0) {
+    shipmentHistory.forEach((sh) => {
+      pushUnique({
+        id: sh.id || `sh-${sh.event_time}`,
+        order_id: order.id,
+        status: (sh.status as OrderStatus) || order.status,
+        courier_name: sh.delivery_provider || order.courier_name || '',
+        tracking_id: sh.awb_number || order.tracking_id || '',
+        notes:
+          sh.instructions ||
+          `${sh.raw_status || sh.status}${sh.status_location ? ` @ ${sh.status_location}` : ''}`,
+        update_time: sh.event_time || sh.created_at || order.updated_at || order.created_at,
+        created_at: sh.created_at || sh.event_time,
+      });
+    });
+  }
+
+  if (cachedOrder?.tracking_history && cachedOrder.tracking_history.length > 0) {
+    cachedOrder.tracking_history.forEach(pushUnique);
+  }
+
+  if (order.tracking_history && order.tracking_history.length > 0) {
+    order.tracking_history.forEach(pushUnique);
+  }
+
+  // Ensure initial Order Placed / Pending milestone is always present
+  const hasInitialPending = combined.some((h) => normalizeStatusKey(h.status) === 'pending');
+  if (!hasInitialPending && order.created_at) {
+    const isRazorpay = String(order.payment_method || '').toLowerCase() === 'razorpay';
+    pushUnique({
+      id: `trk-init-${order.id}`,
+      order_id: order.id,
+      status: 'Pending',
+      notes: isRazorpay
+        ? `Order placed online via Razorpay${order.razorpay_payment_id ? ` (Payment ID: ${order.razorpay_payment_id})` : ''}.`
+        : 'Order placed and received at Bawana facility.',
+      update_time: order.created_at,
+      created_at: order.created_at,
+    });
+  }
+
+  // Synthesize Shipped milestone if shipped_at exists on the DB row
+  if (
+    order.shipped_at &&
+    !combined.some((h) => ['shipped', 'out for delivery'].includes(normalizeStatusKey(h.status)))
+  ) {
+    pushUnique({
+      id: `trk-shipped-${order.id}`,
+      order_id: order.id,
+      status: 'Shipped',
+      courier_name: order.courier_name || order.delivery_provider || '',
+      tracking_id: order.tracking_id || order.awb_number || '',
+      notes: `Dispatched${order.courier_name ? ` via ${order.courier_name}` : ' from Bawana facility'}.`,
+      update_time: order.shipped_at,
+      created_at: order.shipped_at,
+    });
+  }
+
+  // Synthesize Delivered milestone if delivered_at exists on the DB row
+  if (
+    order.delivered_at &&
+    !combined.some((h) => normalizeStatusKey(h.status) === 'delivered')
+  ) {
+    pushUnique({
+      id: `trk-delivered-${order.id}`,
+      order_id: order.id,
+      status: 'Delivered',
+      courier_name: order.courier_name || order.delivery_provider || '',
+      tracking_id: order.tracking_id || order.awb_number || '',
+      notes: 'Order delivered to customer doorstep.',
+      update_time: order.delivered_at,
+      created_at: order.delivered_at,
+    });
+  }
+
+  // Sort chronologically
+  combined.sort(
+    (a, b) =>
+      new Date(a.update_time || a.created_at || 0).getTime() -
+      new Date(b.update_time || b.created_at || 0).getTime()
+  );
+
+  // Ensure current order status & latest notes appear at the end if not represented
+  const lastEntry = combined[combined.length - 1];
   const hasCurrentStatus =
     lastEntry &&
-    lastEntry.status?.toLowerCase() === order.status?.toLowerCase();
+    normalizeStatusKey(lastEntry.status) === normalizeStatusKey(order.status) &&
+    (!order.tracking_notes || lastEntry.notes === order.tracking_notes);
 
   if (!hasCurrentStatus && (order.status || order.tracking_notes)) {
-    baseHistory.push({
+    combined.push({
       id: `trk-current-${order.id}-${order.status}`,
       order_id: order.id,
       status: order.status,
-      courier_name: order.courier_name || '',
-      tracking_id: order.tracking_id || '',
+      courier_name: order.courier_name || order.delivery_provider || '',
+      tracking_id: order.tracking_id || order.awb_number || '',
       notes: order.tracking_notes || `Order status: ${order.status}`,
       update_time: order.updated_at || order.created_at,
       created_at: order.updated_at || order.created_at,
     });
   }
 
-  return baseHistory;
+  return combined;
+}
+
+async function ensureProfileExistsForOrder(params: {
+  userId: string;
+  email: string;
+  name: string;
+  phone: string;
+}) {
+  if (!isUUID(params.userId)) return;
+  try {
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('id', params.userId)
+      .maybeSingle();
+
+    if (!existing) {
+      await supabase.from('profiles').insert([
+        {
+          id: params.userId,
+          auth_user_id: params.userId,
+          email: params.email,
+          name: params.name,
+          phone: params.phone,
+          role: 'customer',
+        },
+      ]);
+    }
+  } catch {
+    // Non-blocking: handled by order insert fallback if needed
+  }
+}
+
+async function insertOrderRowToSupabase(order: Order): Promise<{
+  data: any | null;
+  error: string | null;
+}> {
+  const validUserId = isUUID(order.user_id || undefined) ? order.user_id! : null;
+  if (validUserId) {
+    await ensureProfileExistsForOrder({
+      userId: validUserId,
+      email: order.customer_email,
+      name: order.customer_name,
+      phone: order.customer_phone,
+    });
+  }
+
+  const candidatePayload: Record<string, any> = {
+    order_number: order.order_number,
+    user_id: validUserId,
+    customer_name: order.customer_name,
+    customer_email: order.customer_email,
+    customer_phone: order.customer_phone,
+    delivery_address: order.delivery_address,
+    shipping_address: order.shipping_address,
+    billing_address: order.billing_address,
+    city: order.city,
+    state: order.state,
+    pincode: order.pincode,
+    latitude: order.latitude ?? null,
+    longitude: order.longitude ?? null,
+    items: order.items,
+    subtotal: order.subtotal,
+    discount_amount: order.discount_amount,
+    promo_code: order.promo_code || null,
+    shipping_cost: order.shipping_cost,
+    total_amount: order.total_amount,
+    payment_method: order.payment_method,
+    payment_status: order.payment_status,
+    ...(order.razorpay_order_id ? { razorpay_order_id: order.razorpay_order_id } : {}),
+    ...(order.razorpay_payment_id ? { razorpay_payment_id: order.razorpay_payment_id } : {}),
+    status: order.status,
+    tracking_notes: order.tracking_notes,
+    ...(order.delivery_provider ? { delivery_provider: order.delivery_provider } : {}),
+    ...(order.shipment_status ? { shipment_status: order.shipment_status } : {}),
+  };
+
+  let lastError: string | null = null;
+  let clearedUserIdFallback = false;
+
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const { data, error } = await supabase
+      .from('orders')
+      .insert([candidatePayload])
+      .select()
+      .single();
+
+    if (!error && data) {
+      return { data, error: null };
+    }
+
+    lastError = error?.message || 'Orders insert failed';
+    const missingCol = extractMissingColumnFromDbError(lastError);
+    if (missingCol && Object.prototype.hasOwnProperty.call(candidatePayload, missingCol)) {
+      delete candidatePayload[missingCol];
+      continue;
+    }
+
+    // Handle FK violation (profiles row missing) or RLS mismatch on user_id
+    if (
+      !clearedUserIdFallback &&
+      candidatePayload.user_id &&
+      (error?.code === '23503' || error?.code === '42501' || /foreign key|row-level security/i.test(lastError))
+    ) {
+      clearedUserIdFallback = true;
+      candidatePayload.user_id = null;
+      continue;
+    }
+
+    // Final minimal fallback removing all optional extended columns at once
+    const optionalCols = [
+      'razorpay_order_id',
+      'razorpay_payment_id',
+      'payment_status',
+      'shipping_address',
+      'billing_address',
+      'latitude',
+      'longitude',
+      'delivery_provider',
+      'shipment_status',
+    ];
+    let removedAny = false;
+    for (const col of optionalCols) {
+      if (Object.prototype.hasOwnProperty.call(candidatePayload, col)) {
+        delete candidatePayload[col];
+        removedAny = true;
+      }
+    }
+    if (removedAny) continue;
+
+    break;
+  }
+
+  return { data: null, error: lastError };
 }
 
 export async function getOrders(params?: {
@@ -2100,10 +2401,11 @@ export async function getOrders(params?: {
     const mainCache = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
     let guestOrders = getCache<Order[]>('koskool_guest_orders', []).map((g) => {
       const match = mainCache.find((m) => m.id === g.id || m.order_number === g.order_number);
-      if (match && new Date(match.updated_at || 0).getTime() >= new Date(g.updated_at || 0).getTime()) {
-        return { ...g, ...match };
-      }
-      return g;
+      const merged =
+        match && new Date(match.updated_at || 0).getTime() >= new Date(g.updated_at || 0).getTime()
+          ? { ...g, ...match }
+          : g;
+      return enrichOrderMetadata(merged);
     });
     if (params?.status && params.status !== 'all') {
       guestOrders = guestOrders.filter((o) => o.status === params.status);
@@ -2120,48 +2422,59 @@ export async function getOrders(params?: {
     return guestOrders;
   }
 
+  const prevCache = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
+  const requestedUserId = params?.userId;
+  const hasValidUuidUserFilter = Boolean(requestedUserId && isUUID(requestedUserId));
+
   try {
-    let query = supabase.from('orders').select('*').order('created_at', { ascending: false });
+    // Only query Supabase by user_id when userId is omitted (admin) or is a valid UUID
+    if (!requestedUserId || hasValidUuidUserFilter) {
+      let query = supabase.from('orders').select('*').order('created_at', { ascending: false });
 
-    if (params?.userId) {
-      query = query.eq('user_id', params.userId);
-    }
-    if (params?.status && params.status !== 'all') {
-      query = query.eq('status', params.status);
-    }
-    if (params?.search && params.search.trim()) {
-      query = query.or(`order_number.ilike.%${params.search}%,customer_name.ilike.%${params.search}%,customer_phone.ilike.%${params.search}%`);
-    }
+      if (hasValidUuidUserFilter && requestedUserId) {
+        query = query.eq('user_id', requestedUserId);
+      }
+      if (params?.status && params.status !== 'all') {
+        query = query.eq('status', params.status);
+      }
+      if (params?.search && params.search.trim()) {
+        const term = params.search.trim();
+        query = query.or(
+          `order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_phone.ilike.%${term}%,tracking_id.ilike.%${term}%`
+        );
+      }
 
-    const { data, error } = await query;
-    if (!error && data) {
-      const prevCache = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
-      // Enrich with tracking updates if order_tracking_updates exists
-      if (data.length > 0) {
-        try {
-          const orderIds = data.map((o: any) => o.id);
-          const { data: trackData } = await supabase
-            .from('order_tracking_updates')
-            .select('*')
-            .in('order_id', orderIds)
-            .order('update_time', { ascending: true });
+      const { data, error } = await query;
+      if (!error && data) {
+        const orderIds = data.map((o: any) => o.id).filter(Boolean);
+        const trackMap = new Map<string, OrderTrackingUpdate[]>();
+        const shipMap = new Map<string, ShipmentTrackingHistoryItem[]>();
 
-          const map = new Map<string, OrderTrackingUpdate[]>();
-          if (trackData && trackData.length > 0) {
-            for (const tr of trackData) {
-              if (!map.has(tr.order_id)) map.set(tr.order_id, []);
-              map.get(tr.order_id)!.push(tr);
+        if (orderIds.length > 0) {
+          try {
+            const { data: trackData } = await supabase
+              .from('order_tracking_updates')
+              .select('*')
+              .in('order_id', orderIds)
+              .order('update_time', { ascending: true });
+
+            if (trackData && trackData.length > 0) {
+              for (const tr of trackData) {
+                if (!trackMap.has(tr.order_id)) trackMap.set(tr.order_id, []);
+                trackMap.get(tr.order_id)!.push(tr);
+              }
             }
+          } catch {
+            // ignore if order_tracking_updates table is not yet migrated
           }
 
-          // Also fetch shipment_tracking_history if table exists
-          const shipMap = new Map<string, ShipmentTrackingHistoryItem[]>();
           try {
             const { data: shipHist } = await supabase
               .from('shipment_tracking_history')
               .select('id, order_id, awb_number, delivery_provider, status, raw_status, status_location, instructions, event_time, created_at')
               .in('order_id', orderIds)
               .order('event_time', { ascending: true });
+
             if (shipHist && shipHist.length > 0) {
               for (const sh of shipHist) {
                 if (!shipMap.has(sh.order_id)) shipMap.set(sh.order_id, []);
@@ -2171,31 +2484,89 @@ export async function getOrders(params?: {
           } catch {
             // ignore if table not yet migrated
           }
+        }
 
-          data.forEach((o: any) => {
-            const dbHistory = map.get(o.id) || [];
-            const cachedOrder = prevCache.find((c) => c.id === o.id || c.order_number === o.order_number);
-            o.tracking_history = buildSyncedTrackingHistory(o, dbHistory, cachedOrder);
-            const sHist = shipMap.get(o.id);
-            if (sHist && sHist.length > 0) {
-              o.shipment_history = sHist;
+        const enrichedOrders: Order[] = data.map((rawRow: any) => {
+          const enriched = enrichOrderMetadata(rawRow);
+          const cachedOrder = prevCache.find(
+            (c) => c.id === enriched.id || c.order_number === enriched.order_number
+          );
+          const dbHistory = trackMap.get(enriched.id) || [];
+          const sHist = shipMap.get(enriched.id) || [];
+          enriched.tracking_history = buildSyncedTrackingHistory(
+            enriched,
+            dbHistory,
+            cachedOrder,
+            sHist
+          );
+          if (sHist.length > 0) {
+            enriched.shipment_history = sHist;
+          }
+          enriched._localOnly = false;
+          return enriched;
+        });
+
+        // Preserve any unsynced local-only orders (so paid orders never disappear if DB was temporarily offline)
+        const dbOrderNumbers = new Set(
+          enrichedOrders.map((o) => String(o.order_number || '').toUpperCase())
+        );
+        const unsyncedLocalOrders = prevCache
+          .filter(
+            (c) =>
+              c._localOnly &&
+              !dbOrderNumbers.has(String(c.order_number || '').toUpperCase()) &&
+              (!requestedUserId || c.user_id === requestedUserId)
+          )
+          .map(enrichOrderMetadata);
+
+        let filteredUnsynced = unsyncedLocalOrders;
+        if (params?.status && params.status !== 'all') {
+          filteredUnsynced = filteredUnsynced.filter((o) => o.status === params.status);
+        }
+        if (params?.search && params.search.trim()) {
+          const term = params.search.toLowerCase();
+          filteredUnsynced = filteredUnsynced.filter(
+            (o) =>
+              o.order_number.toLowerCase().includes(term) ||
+              o.customer_name.toLowerCase().includes(term) ||
+              o.customer_phone.includes(term)
+          );
+        }
+
+        const combinedResult = [...filteredUnsynced, ...enrichedOrders];
+
+        // Keep cache merged rather than discarding other users' or unsynced entries
+        if (!params?.status && !params?.search && !requestedUserId) {
+          setCache(LOCAL_STORAGE_ORDERS_KEY, combinedResult);
+        } else {
+          const mergedCacheMap = new Map<string, Order>();
+          prevCache.forEach((c) => {
+            if (c._localOnly && !dbOrderNumbers.has(String(c.order_number || '').toUpperCase())) {
+              mergedCacheMap.set(c.order_number, enrichOrderMetadata(c));
             }
           });
-        } catch {
-          // ignore
+          enrichedOrders.forEach((o) => mergedCacheMap.set(o.order_number, o));
+          if (!requestedUserId) {
+            setCache(LOCAL_STORAGE_ORDERS_KEY, Array.from(mergedCacheMap.values()));
+          } else {
+            // Keep existing cache entries for other orders while updating current user's orders
+            const existingOther = prevCache.filter(
+              (c) => c.user_id !== requestedUserId && !dbOrderNumbers.has(String(c.order_number || '').toUpperCase())
+            );
+            setCache(LOCAL_STORAGE_ORDERS_KEY, [...combinedResult, ...existingOther]);
+          }
         }
-      }
 
-      setCache(LOCAL_STORAGE_ORDERS_KEY, data);
-      return data;
+        return combinedResult;
+      }
     }
   } catch {
-    // ignore
+    // ignore and fall back to local cache
   }
 
-  let cached = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, DEFAULT_ORDERS);
-  if (params?.userId) {
-    cached = cached.filter((o) => o.user_id === params.userId);
+  let cached = prevCache.map(enrichOrderMetadata);
+  if (requestedUserId) {
+    cached = cached.filter((o) => o.user_id === requestedUserId);
   }
   if (params?.status && params.status !== 'all') {
     cached = cached.filter((o) => o.status === params.status);
@@ -2220,31 +2591,54 @@ export async function getOrderByIdOrNumber(
   if (!idOrNumber) return null;
   const clean = idOrNumber.trim();
 
-  // Try fetching from Supabase
+  // Try fetching from Supabase by UUID, order_number, or manual tracking_id / awb_number
   try {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
-    const query = supabase.from('orders').select('*');
-    const { data, error } = isUuid
-      ? await query.eq('id', clean).maybeSingle()
-      : await query.ilike('order_number', clean).maybeSingle();
+    let data: any = null;
+    let error: any = null;
+
+    if (isUuid) {
+      const res = await supabase.from('orders').select('*').eq('id', clean).maybeSingle();
+      data = res.data;
+      error = res.error;
+    } else {
+      const res = await supabase
+        .from('orders')
+        .select('*')
+        .ilike('order_number', clean)
+        .maybeSingle();
+      data = res.data;
+      error = res.error;
+
+      if (!data && !error) {
+        const trackRes = await supabase
+          .from('orders')
+          .select('*')
+          .or(`tracking_id.ilike.${clean},awb_number.ilike.${clean}`)
+          .limit(1)
+          .maybeSingle();
+        data = trackRes.data;
+        error = trackRes.error;
+      }
+    }
 
     if (!error && data) {
-      if (userId && data.user_id !== userId) {
+      if (userId && data.user_id && data.user_id !== userId) {
         return null; // unauthorized access attempt
       }
 
+      const enriched = enrichOrderMetadata(data);
       const cached = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, []);
       const cachedMatch = cached.find(
-        (c) => c.id === data.id || c.order_number?.toUpperCase() === data.order_number?.toUpperCase()
+        (c) => c.id === enriched.id || c.order_number?.toUpperCase() === enriched.order_number?.toUpperCase()
       );
 
-      // Fetch tracking updates
       let dbTracking: OrderTrackingUpdate[] | null = null;
       try {
         const { data: tracking } = await supabase
           .from('order_tracking_updates')
           .select('*')
-          .eq('order_id', data.id)
+          .eq('order_id', enriched.id)
           .order('update_time', { ascending: true });
         if (tracking && tracking.length > 0) {
           dbTracking = tracking;
@@ -2253,34 +2647,42 @@ export async function getOrderByIdOrNumber(
         // ignore if order_tracking_updates table is unavailable
       }
 
+      let shipHistData: ShipmentTrackingHistoryItem[] | null = null;
       try {
         const { data: shipHist } = await supabase
           .from('shipment_tracking_history')
           .select('id, order_id, awb_number, delivery_provider, status, raw_status, status_location, instructions, event_time, created_at')
-          .eq('order_id', data.id)
+          .eq('order_id', enriched.id)
           .order('event_time', { ascending: true });
         if (shipHist && shipHist.length > 0) {
-          data.shipment_history = shipHist as ShipmentTrackingHistoryItem[];
+          shipHistData = shipHist as ShipmentTrackingHistoryItem[];
+          enriched.shipment_history = shipHistData;
         }
       } catch {
         // ignore if shipment_tracking_history table is unavailable
       }
 
-      data.tracking_history = buildSyncedTrackingHistory(data, dbTracking, cachedMatch);
+      enriched.tracking_history = buildSyncedTrackingHistory(
+        enriched,
+        dbTracking,
+        cachedMatch,
+        shipHistData
+      );
+      enriched._localOnly = false;
 
       // Keep local cache in sync with latest Supabase state
       const updatedCache = [...cached];
       const cacheIdx = updatedCache.findIndex(
-        (c) => c.id === data.id || c.order_number?.toUpperCase() === data.order_number?.toUpperCase()
+        (c) => c.id === enriched.id || c.order_number?.toUpperCase() === enriched.order_number?.toUpperCase()
       );
       if (cacheIdx > -1) {
-        updatedCache[cacheIdx] = { ...updatedCache[cacheIdx], ...data };
+        updatedCache[cacheIdx] = { ...updatedCache[cacheIdx], ...enriched };
       } else {
-        updatedCache.unshift(data);
+        updatedCache.unshift(enriched);
       }
       setCache(LOCAL_STORAGE_ORDERS_KEY, updatedCache);
 
-      return data;
+      return enriched;
     }
   } catch {
     // ignore
@@ -2289,23 +2691,30 @@ export async function getOrderByIdOrNumber(
   // Fallback to cached orders
   const cached = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, DEFAULT_ORDERS);
   const found = cached.find(
-    (o) => o.id === clean || o.order_number.toUpperCase() === clean.toUpperCase()
+    (o) =>
+      o.id === clean ||
+      o.order_number.toUpperCase() === clean.toUpperCase() ||
+      (o.tracking_id && o.tracking_id.toUpperCase() === clean.toUpperCase()) ||
+      (o.awb_number && o.awb_number.toUpperCase() === clean.toUpperCase())
   );
 
   if (found) {
     if (userId && found.user_id && found.user_id !== userId) {
       return null;
     }
-    return found;
+    return enrichOrderMetadata(found);
   }
 
   // Fallback to guest orders
   const guestOrders = getCache<Order[]>('koskool_guest_orders', []);
   const guestFound = guestOrders.find(
-    (o) => o.id === clean || o.order_number.toUpperCase() === clean.toUpperCase()
+    (o) =>
+      o.id === clean ||
+      o.order_number.toUpperCase() === clean.toUpperCase() ||
+      (o.tracking_id && o.tracking_id.toUpperCase() === clean.toUpperCase())
   );
   if (guestFound) {
-    return guestFound;
+    return enrichOrderMetadata(guestFound);
   }
 
   return null;
@@ -2313,25 +2722,62 @@ export async function getOrderByIdOrNumber(
 
 export async function createOrder(
   orderPayload: Partial<Order>
-): Promise<{ success: boolean; orderId: string; order: Order }> {
+): Promise<{ success: boolean; orderId: string; order: Order; syncedToDb?: boolean; error?: string }> {
   const orderNumber = `KS-${Math.floor(100000 + Math.random() * 900000)}`;
   const orderId = `ord-${Date.now()}`;
   const now = new Date().toISOString();
 
-  const paymentNote =
-    orderPayload.razorpay_payment_id
-      ? `Payment verified via Razorpay (Payment ID: ${orderPayload.razorpay_payment_id}). `
-      : '';
+  const isRazorpay = String(orderPayload.payment_method || '').toLowerCase() === 'razorpay';
+  const paymentStatus: 'Pending' | 'Paid' | 'Failed' =
+    orderPayload.payment_status || (isRazorpay ? 'Paid' : orderPayload.payment_method === 'cod' ? 'Pending' : 'Paid');
+  const initialStatus: OrderStatus =
+    orderPayload.status || (isRazorpay && paymentStatus === 'Paid' ? 'Confirmed' : 'Pending');
 
-  // Create initial tracking record
-  const initialTracking: OrderTrackingUpdate = {
-    id: `trk-${Date.now()}`,
-    order_id: orderId,
-    status: 'Pending',
-    notes: `${paymentNote}Order received and confirmed. Package queued for uniform quality inspection at Bawana facility.`,
-    update_time: now,
-    created_at: now,
-  };
+  const paymentParts: string[] = [];
+  if (orderPayload.razorpay_payment_id) {
+    paymentParts.push(`Payment ID: ${orderPayload.razorpay_payment_id}`);
+  }
+  if (orderPayload.razorpay_order_id) {
+    paymentParts.push(`Razorpay Order: ${orderPayload.razorpay_order_id}`);
+  }
+
+  const paymentNote = isRazorpay
+    ? `Payment verified via Razorpay${paymentParts.length > 0 ? ` (${paymentParts.join(' | ')})` : ''}. `
+    : '';
+
+  const confirmedNote = isRazorpay
+    ? `${paymentNote}Order confirmed and queued for manual packing & dispatch at Bawana facility.`
+    : 'Order received and confirmed. Package queued for uniform quality inspection at Bawana facility.';
+
+  const initialHistory: OrderTrackingUpdate[] = isRazorpay
+    ? [
+        {
+          id: `trk-${Date.now()}-1`,
+          order_id: orderId,
+          status: 'Pending',
+          notes: 'Order placed online via Razorpay checkout.',
+          update_time: now,
+          created_at: now,
+        },
+        {
+          id: `trk-${Date.now()}-2`,
+          order_id: orderId,
+          status: 'Confirmed',
+          notes: confirmedNote,
+          update_time: now,
+          created_at: now,
+        },
+      ]
+    : [
+        {
+          id: `trk-${Date.now()}`,
+          order_id: orderId,
+          status: 'Pending',
+          notes: confirmedNote,
+          update_time: now,
+          created_at: now,
+        },
+      ];
 
   // Build immutable snapshot of addresses
   const shippingSnap = orderPayload.shipping_address || {
@@ -2370,121 +2816,47 @@ export async function createOrder(
     shipping_cost: orderPayload.shipping_cost || 0,
     total_amount: orderPayload.total_amount || 0,
     payment_method: orderPayload.payment_method || 'cod',
-    payment_status: orderPayload.payment_status || (orderPayload.payment_method === 'cod' ? 'Pending' : 'Paid'),
+    payment_status: paymentStatus,
     razorpay_order_id: orderPayload.razorpay_order_id,
     razorpay_payment_id: orderPayload.razorpay_payment_id,
-    status: 'Pending',
-    tracking_notes: initialTracking.notes,
-    tracking_history: [initialTracking],
+    status: initialStatus,
+    delivery_provider: orderPayload.delivery_provider || 'Manual Dispatch',
+    shipment_status: isRazorpay ? 'Confirmed • Awaiting Dispatch' : 'Order Placed • Awaiting Dispatch',
+    tracking_notes: confirmedNote,
+    tracking_history: initialHistory,
     created_at: now,
     updated_at: now,
   };
 
-  // 1. Insert order into Supabase orders table (omit non-UUID id & non-column tracking_history)
+  // 1. Insert order into Supabase orders table with automatic schema-safe fallback
+  let syncedToDb = false;
+  let dbError: string | undefined;
+
   try {
-    const fullDbPayload = {
-      order_number: newOrder.order_number,
-      user_id: newOrder.user_id,
-      customer_name: newOrder.customer_name,
-      customer_email: newOrder.customer_email,
-      customer_phone: newOrder.customer_phone,
-      delivery_address: newOrder.delivery_address,
-      shipping_address: newOrder.shipping_address,
-      billing_address: newOrder.billing_address,
-      city: newOrder.city,
-      state: newOrder.state,
-      pincode: newOrder.pincode,
-      latitude: newOrder.latitude,
-      longitude: newOrder.longitude,
-      items: newOrder.items,
-      subtotal: newOrder.subtotal,
-      discount_amount: newOrder.discount_amount,
-      promo_code: newOrder.promo_code || null,
-      shipping_cost: newOrder.shipping_cost,
-      total_amount: newOrder.total_amount,
-      payment_method: newOrder.payment_method,
-      payment_status: newOrder.payment_status,
-      ...(newOrder.razorpay_order_id ? { razorpay_order_id: newOrder.razorpay_order_id } : {}),
-      ...(newOrder.razorpay_payment_id ? { razorpay_payment_id: newOrder.razorpay_payment_id } : {}),
-      status: newOrder.status,
-      tracking_notes: newOrder.tracking_notes,
-    };
-
-    const { data: fullInserted, error: fullErr } = await supabase
-      .from('orders')
-      .insert([fullDbPayload])
-      .select()
-      .single();
-
-    if (!fullErr && fullInserted) {
-      newOrder.id = fullInserted.id;
-      newOrder.created_at = fullInserted.created_at || now;
-      newOrder.updated_at = fullInserted.updated_at || now;
-      initialTracking.order_id = fullInserted.id;
-    } else if (fullErr) {
-      console.warn('Orders insert full schema notice:', fullErr.message);
-      // Fallback 1: retry without optional razorpay_* columns if migration not yet applied
-      const withoutRazorpayPayload: Record<string, any> = { ...fullDbPayload };
-      delete withoutRazorpayPayload.razorpay_order_id;
-      delete withoutRazorpayPayload.razorpay_payment_id;
-
-      const { data: noRzpInserted, error: noRzpErr } = await supabase
-        .from('orders')
-        .insert([withoutRazorpayPayload])
-        .select()
-        .single();
-
-      if (!noRzpErr && noRzpInserted) {
-        newOrder.id = noRzpInserted.id;
-        newOrder.created_at = noRzpInserted.created_at || now;
-        newOrder.updated_at = noRzpInserted.updated_at || now;
-        initialTracking.order_id = noRzpInserted.id;
-      } else {
-        // Fallback 2: insert with core columns present in base orders table
-        const coreOrderPayload = {
-          order_number: newOrder.order_number,
-          user_id: newOrder.user_id,
-          customer_name: newOrder.customer_name,
-          customer_email: newOrder.customer_email,
-          customer_phone: newOrder.customer_phone,
-          delivery_address: newOrder.delivery_address,
-          city: newOrder.city,
-          state: newOrder.state,
-          pincode: newOrder.pincode,
-          items: newOrder.items,
-          subtotal: newOrder.subtotal,
-          discount_amount: newOrder.discount_amount,
-          promo_code: newOrder.promo_code || null,
-          shipping_cost: newOrder.shipping_cost,
-          total_amount: newOrder.total_amount,
-          payment_method: newOrder.payment_method,
-          payment_status: newOrder.payment_status,
-          status: newOrder.status,
-          tracking_notes: newOrder.tracking_notes,
-        };
-        const { data: coreInserted, error: coreErr } = await supabase
-          .from('orders')
-          .insert([coreOrderPayload])
-          .select()
-          .single();
-
-        if (!coreErr && coreInserted) {
-          newOrder.id = coreInserted.id;
-          newOrder.created_at = coreInserted.created_at || now;
-          newOrder.updated_at = coreInserted.updated_at || now;
-          initialTracking.order_id = coreInserted.id;
-        } else if (coreErr) {
-          console.error('Orders core insert error:', coreErr.message);
-        }
-      }
+    const { data: insertedRow, error: insertErr } = await insertOrderRowToSupabase(newOrder);
+    if (insertedRow && !insertErr) {
+      syncedToDb = true;
+      newOrder.id = insertedRow.id;
+      newOrder.created_at = insertedRow.created_at || now;
+      newOrder.updated_at = insertedRow.updated_at || now;
+      newOrder._localOnly = false;
+      initialHistory.forEach((h) => {
+        h.order_id = insertedRow.id;
+      });
+    } else if (insertErr) {
+      dbError = insertErr;
+      newOrder._localOnly = true;
+      console.error('Order Supabase insert error:', insertErr);
     }
-  } catch (err) {
+  } catch (err: any) {
+    dbError = err?.message || 'Order database insert error';
+    newOrder._localOnly = true;
     console.warn('Order database insert error:', err);
   }
 
-  // 2. Insert items into order_items table (if table exists)
-  try {
-    if (newOrder.items && newOrder.items.length > 0) {
+  // 2. Insert items into order_items table (only when DB order UUID exists)
+  if (syncedToDb && isUUID(newOrder.id) && newOrder.items && newOrder.items.length > 0) {
+    try {
       const orderItemsToInsert = newOrder.items.map((item) => ({
         order_id: newOrder.id,
         product_id: item.id,
@@ -2496,23 +2868,23 @@ export async function createOrder(
         image_url: item.image || '',
       }));
       await supabase.from('order_items').insert(orderItemsToInsert);
+    } catch {
+      // ignore if order_items table/RLS unavailable
     }
-  } catch {
-    // ignore
-  }
 
-  // 3. Insert initial tracking update into order_tracking_updates table
-  try {
-    await supabase.from('order_tracking_updates').insert([
-      {
-        order_id: newOrder.id,
-        status: initialTracking.status,
-        notes: initialTracking.notes,
-        update_time: initialTracking.update_time,
-      },
-    ]);
-  } catch {
-    // ignore
+    // 3. Insert initial tracking update(s) into order_tracking_updates table
+    try {
+      await supabase.from('order_tracking_updates').insert(
+        initialHistory.map((h) => ({
+          order_id: newOrder.id,
+          status: h.status,
+          notes: h.notes,
+          update_time: h.update_time,
+        }))
+      );
+    } catch {
+      // ignore if order_tracking_updates table not yet migrated
+    }
   }
 
   // Update local cache
@@ -2520,7 +2892,7 @@ export async function createOrder(
   cached.unshift(newOrder);
   setCache(LOCAL_STORAGE_ORDERS_KEY, cached);
 
-  // If order was placed as a guest (no user_id), save into local guest orders storage
+  // If order was placed without a user_id, save into local guest orders storage
   if (!newOrder.user_id) {
     const guestOrders = getCache<Order[]>('koskool_guest_orders', []);
     guestOrders.unshift(newOrder);
@@ -2529,7 +2901,7 @@ export async function createOrder(
 
   broadcastDataChange('orders');
 
-  return { success: true, orderId: orderNumber, order: newOrder };
+  return { success: true, orderId: orderNumber, order: newOrder, syncedToDb, error: dbError };
 }
 
 export async function addOrderTrackingUpdate(
@@ -2550,11 +2922,12 @@ export async function addOrderTrackingUpdate(
     delivered_at?: string;
     raw_status?: string;
     status_location?: string;
+    payment_status?: 'Pending' | 'Paid' | 'Failed';
   }
 ): Promise<{ success: boolean; syncedToDb?: boolean; error?: string; trackingRecord?: OrderTrackingUpdate }> {
   const now = updateData.update_time || new Date().toISOString();
-  const effectiveAwb = updateData.awb_number || updateData.tracking_id || '';
-  const effectiveProvider = updateData.delivery_provider || updateData.courier_name || '';
+  const effectiveAwb = (updateData.awb_number || updateData.tracking_id || '').trim();
+  const effectiveProvider = (updateData.delivery_provider || updateData.courier_name || '').trim();
 
   const trackingRecord: OrderTrackingUpdate = {
     id: `trk-${Date.now()}`,
@@ -2570,107 +2943,125 @@ export async function addOrderTrackingUpdate(
   let syncedToDb = false;
   let dbErrorMsg: string | undefined;
 
-  // 1. Update orders table (never overwriting payment_status)
-  try {
-    const baseOrderUpdates: Record<string, any> = {
-      status: updateData.status,
-      updated_at: now,
-    };
-    if (updateData.notes) baseOrderUpdates.tracking_notes = updateData.notes;
-    if (effectiveAwb) baseOrderUpdates.tracking_id = effectiveAwb;
-    if (effectiveProvider) baseOrderUpdates.courier_name = effectiveProvider;
+  const isShippedStage = ['Shipped', 'Picked Up', 'In Transit', 'Out for Delivery'].includes(
+    updateData.status
+  );
+  const isDeliveredStage = updateData.status === 'Delivered';
 
-    const extendedOrderUpdates: Record<string, any> = { ...baseOrderUpdates };
-    if (updateData.delivery_provider !== undefined) {
-      extendedOrderUpdates.delivery_provider = updateData.delivery_provider;
-    }
-    if (updateData.shipment_id !== undefined) {
-      extendedOrderUpdates.shipment_id = updateData.shipment_id;
-    }
-    if (updateData.awb_number !== undefined) {
-      extendedOrderUpdates.awb_number = updateData.awb_number;
-    }
-    if (updateData.shipment_status !== undefined) {
-      extendedOrderUpdates.shipment_status = updateData.shipment_status;
-    }
-    if (updateData.tracking_url !== undefined) {
-      extendedOrderUpdates.tracking_url = updateData.tracking_url;
-    }
-    if (updateData.estimated_delivery_date !== undefined) {
-      extendedOrderUpdates.estimated_delivery_date = updateData.estimated_delivery_date;
-    }
-    if (updateData.shipped_at !== undefined) {
-      extendedOrderUpdates.shipped_at = updateData.shipped_at;
-    }
-    if (updateData.delivered_at !== undefined) {
-      extendedOrderUpdates.delivered_at = updateData.delivered_at;
-    }
+  const cachedListForLookup = getCache<Order[]>(LOCAL_STORAGE_ORDERS_KEY, DEFAULT_ORDERS);
+  const cachedExisting = cachedListForLookup.find((o) => o.id === orderId || o.order_number === orderId);
 
-    const { error: extErr } = await supabase
-      .from('orders')
-      .update(extendedOrderUpdates)
-      .eq('id', orderId);
+  const resolvedShippedAt =
+    updateData.shipped_at ||
+    cachedExisting?.shipped_at ||
+    (isShippedStage || isDeliveredStage ? now : undefined);
+  const resolvedDeliveredAt =
+    updateData.delivered_at ||
+    cachedExisting?.delivered_at ||
+    (isDeliveredStage ? now : undefined);
 
-    if (extErr) {
-      // Fallback 1: base tracking_id / courier_name columns (pre-migration)
-      const { error: baseErr } = await supabase
-        .from('orders')
-        .update(baseOrderUpdates)
-        .eq('id', orderId);
+  // 1. Update orders table with schema-safe column fallback (never overwriting payment_status unless passed)
+  if (isUUID(orderId)) {
+    try {
+      const candidateUpdates: Record<string, any> = {
+        status: updateData.status,
+        updated_at: now,
+      };
+      if (updateData.notes) candidateUpdates.tracking_notes = updateData.notes;
+      if (effectiveAwb) {
+        candidateUpdates.tracking_id = effectiveAwb;
+        candidateUpdates.awb_number = effectiveAwb;
+      }
+      if (effectiveProvider) {
+        candidateUpdates.courier_name = effectiveProvider;
+        candidateUpdates.delivery_provider = effectiveProvider;
+      }
+      if (updateData.shipment_id !== undefined) candidateUpdates.shipment_id = updateData.shipment_id;
+      if (updateData.shipment_status !== undefined) {
+        candidateUpdates.shipment_status = updateData.shipment_status;
+      } else {
+        candidateUpdates.shipment_status = updateData.status;
+      }
+      if (updateData.tracking_url !== undefined) {
+        candidateUpdates.tracking_url = updateData.tracking_url || null;
+      }
+      if (updateData.estimated_delivery_date !== undefined) {
+        candidateUpdates.estimated_delivery_date = updateData.estimated_delivery_date || null;
+      }
+      if (resolvedShippedAt) candidateUpdates.shipped_at = resolvedShippedAt;
+      if (resolvedDeliveredAt) candidateUpdates.delivered_at = resolvedDeliveredAt;
+      if (updateData.payment_status !== undefined) {
+        candidateUpdates.payment_status = updateData.payment_status;
+      }
 
-      if (baseErr) {
-        // Fallback 2: core columns
-        const coreUpdates: any = {
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update(candidateUpdates)
+          .eq('id', orderId);
+
+        if (!updErr) {
+          syncedToDb = true;
+          dbErrorMsg = undefined;
+          break;
+        }
+
+        dbErrorMsg = updErr.message;
+        const missingCol = extractMissingColumnFromDbError(updErr.message);
+        if (missingCol && Object.prototype.hasOwnProperty.call(candidateUpdates, missingCol)) {
+          delete candidateUpdates[missingCol];
+          continue;
+        }
+
+        // Core fallback if an unrecognized schema error occurs
+        const coreUpdates: Record<string, any> = {
           status: updateData.status,
           updated_at: now,
         };
         if (updateData.notes) coreUpdates.tracking_notes = updateData.notes;
-        const { error: coreErr } = await supabase.from('orders').update(coreUpdates).eq('id', orderId);
-        if (coreErr) {
-          dbErrorMsg = coreErr.message;
-          console.warn('Orders update error:', coreErr.message);
-        } else {
+        const { error: coreErr } = await supabase
+          .from('orders')
+          .update(coreUpdates)
+          .eq('id', orderId);
+        if (!coreErr) {
           syncedToDb = true;
+          dbErrorMsg = undefined;
+        } else {
+          dbErrorMsg = coreErr.message;
         }
-      } else {
-        syncedToDb = true;
+        break;
       }
-    } else {
-      syncedToDb = true;
+    } catch (err: any) {
+      dbErrorMsg = err?.message || 'Orders update failed';
+      console.warn('Orders update error:', err);
     }
-  } catch (err: any) {
-    dbErrorMsg = err?.message || 'Orders update failed';
-    console.warn('Orders update error:', err);
-  }
 
-  // 2. Insert into order_tracking_updates table
-  try {
-    const { error: trkErr } = await supabase.from('order_tracking_updates').insert([
-      {
-        order_id: orderId,
-        status: updateData.status,
-        courier_name: effectiveProvider || null,
-        tracking_id: effectiveAwb || null,
-        notes: updateData.notes || null,
-        update_time: now,
-      },
-    ]);
-    if (trkErr) {
-      console.warn('Tracking history insert error:', trkErr.message);
-      if (!dbErrorMsg) dbErrorMsg = trkErr.message;
+    // 2. Insert into order_tracking_updates table (if table exists)
+    try {
+      const { error: trkErr } = await supabase.from('order_tracking_updates').insert([
+        {
+          order_id: orderId,
+          status: updateData.status,
+          courier_name: effectiveProvider || null,
+          tracking_id: effectiveAwb || null,
+          notes: updateData.notes || null,
+          update_time: now,
+        },
+      ]);
+      if (trkErr && trkErr.code !== 'PGRST205') {
+        console.warn('Tracking history insert notice:', trkErr.message);
+      }
+    } catch {
+      // ignore if order_tracking_updates table not yet migrated
     }
-  } catch (err: any) {
-    console.warn('Tracking history insert exception:', err);
-  }
 
-  // 2b. Also log to shipment_tracking_history if migration is applied & AWB/shipment metadata exists
-  if (effectiveAwb || updateData.shipment_status) {
+    // 2b. Log to shipment_tracking_history if table/RLS allows
     try {
       await supabase.from('shipment_tracking_history').insert([
         {
           order_id: orderId,
           awb_number: effectiveAwb || null,
-          delivery_provider: effectiveProvider || 'Delhivery One',
+          delivery_provider: effectiveProvider || 'Manual Dispatch',
           status: updateData.shipment_status || updateData.status,
           raw_status: updateData.raw_status || updateData.shipment_status || updateData.status,
           status_location: updateData.status_location || null,
@@ -2679,7 +3070,7 @@ export async function addOrderTrackingUpdate(
         },
       ]);
     } catch {
-      // ignore if table not yet migrated
+      // ignore if table/RLS unavailable
     }
   }
 
@@ -2695,15 +3086,19 @@ export async function addOrderTrackingUpdate(
         tracking_id: effectiveAwb || list[idx].tracking_id,
         courier_name: effectiveProvider || list[idx].courier_name,
         tracking_notes: updateData.notes || list[idx].tracking_notes,
-        delivery_provider: updateData.delivery_provider || list[idx].delivery_provider,
+        delivery_provider: updateData.delivery_provider || effectiveProvider || list[idx].delivery_provider,
         shipment_id: updateData.shipment_id || list[idx].shipment_id,
-        awb_number: updateData.awb_number || list[idx].awb_number,
-        shipment_status: updateData.shipment_status || list[idx].shipment_status,
-        tracking_url: updateData.tracking_url || list[idx].tracking_url,
+        awb_number: updateData.awb_number || effectiveAwb || list[idx].awb_number,
+        shipment_status: updateData.shipment_status || updateData.status || list[idx].shipment_status,
+        tracking_url:
+          updateData.tracking_url !== undefined ? updateData.tracking_url : list[idx].tracking_url,
         estimated_delivery_date:
-          updateData.estimated_delivery_date || list[idx].estimated_delivery_date,
-        shipped_at: updateData.shipped_at || list[idx].shipped_at,
-        delivered_at: updateData.delivered_at || list[idx].delivered_at,
+          updateData.estimated_delivery_date !== undefined
+            ? updateData.estimated_delivery_date
+            : list[idx].estimated_delivery_date,
+        shipped_at: resolvedShippedAt || list[idx].shipped_at,
+        delivered_at: resolvedDeliveredAt || list[idx].delivered_at,
+        payment_status: updateData.payment_status || list[idx].payment_status,
         updated_at: now,
         tracking_history: [...existingHistory, trackingRecord],
       };
@@ -2846,7 +3241,9 @@ export async function getDashboardMetrics() {
   const totalProducts = productsRes.total;
   const totalCategories = categories.length;
   const totalOrders = orders.length;
-  const pendingOrders = orders.filter((o) => o.status === 'Pending' || o.status === 'Order Placed').length;
+  const pendingOrders = orders.filter((o) =>
+    ['Pending', 'Order Placed', 'Confirmed', 'Order Confirmed'].includes(o.status)
+  ).length;
   const totalInquiries = inquiries.length;
   const unreadInquiries = inquiries.filter((i) => !i.is_read).length;
   const activePromos = promos.filter((p) => p.is_active).length;

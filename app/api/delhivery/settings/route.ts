@@ -4,7 +4,11 @@ import {
   getMaskedDelhiveryToken,
   getServerDelhiverySettings,
 } from '@/lib/delhivery';
-import { DelhiverySettings } from '@/lib/delhiveryTypes';
+import {
+  DELHIVERY_INTEGRATION_SUSPENDED,
+  DELHIVERY_SUSPENDED_MESSAGE,
+  DelhiverySettings,
+} from '@/lib/delhiveryTypes';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,6 +20,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
+      suspended: DELHIVERY_INTEGRATION_SUSPENDED,
       configured: Boolean(maskedToken),
       maskedToken,
       data: settings,
@@ -29,6 +34,16 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  if (DELHIVERY_INTEGRATION_SUSPENDED) {
+    return NextResponse.json(
+      {
+        success: false,
+        suspended: true,
+        error: DELHIVERY_SUSPENDED_MESSAGE,
+      },
+      { status: 503 }
+    );
+  }
   try {
     const body = (await req.json()) as Partial<DelhiverySettings>;
     const current = await getServerDelhiverySettings();
