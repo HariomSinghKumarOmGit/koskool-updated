@@ -23,10 +23,13 @@ import {
 } from 'lucide-react';
 import {
   createOrder,
+  getOrderByIdOrNumber,
   getCustomerAddresses,
   saveCustomerAddress,
   CustomerAddress,
+  Order,
 } from '@/services/api';
+import { supabase } from '@/lib/supabase';
 import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicker';
 import { getProductPriceForSize } from '@/data/products';
 import AddressCard from '@/components/address/AddressCard';
@@ -136,7 +139,8 @@ export default function CheckoutPage() {
 
   // Order Submission State
   const [orderPlaced, setOrderPlaced] = useState(false);
-  const [placedOrderDetails, setPlacedOrderDetails] = useState<any>(null);
+  const [placedOrderDetails, setPlacedOrderDetails] = useState<Order | null>(null);
+  const [refreshingOrder, setRefreshingOrder] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittingPhase, setSubmittingPhase] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -162,6 +166,70 @@ export default function CheckoutPage() {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, [orderPlaced]);
+
+  // Keep the order confirmation view live-updatable for both Razorpay and COD orders
+  const refreshPlacedOrder = async () => {
+    const orderRef = placedOrderDetails?.order_number || placedOrderDetails?.id;
+    if (!orderRef) return;
+    setRefreshingOrder(true);
+    try {
+      const latest = await getOrderByIdOrNumber(orderRef);
+      if (latest) {
+        setPlacedOrderDetails(latest);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setRefreshingOrder(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!orderPlaced || !placedOrderDetails?.order_number) return;
+
+    const handleRefresh = () => {
+      refreshPlacedOrder();
+    };
+
+    window.addEventListener('koskool_data_updated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('koskool_orders_channel');
+        bc.onmessage = handleRefresh;
+      } catch {
+        // ignore
+      }
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      placedOrderDetails.id || ''
+    );
+    const realtimeChannel = isUuid
+      ? supabase
+          .channel(`checkout-order-live-${placedOrderDetails.id}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'orders',
+              filter: `id=eq.${placedOrderDetails.id}`,
+            },
+            handleRefresh
+          )
+          .subscribe()
+      : null;
+
+    return () => {
+      window.removeEventListener('koskool_data_updated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+      if (bc) bc.close();
+      if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+    };
+  }, [orderPlaced, placedOrderDetails?.id, placedOrderDetails?.order_number]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load Saved Addresses (locally for guest or Supabase for logged in)
   const userId = user?.id || 'guest';
@@ -734,9 +802,20 @@ export default function CheckoutPage() {
 
             <div className="flex items-center justify-between border-b border-gray-200 pb-2">
               <span className="text-gray-500">Order Status:</span>
-              <span className="font-black uppercase text-emerald-700">
-                {placedOrderDetails.status || 'Confirmed'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-black uppercase text-emerald-700">
+                  {placedOrderDetails.status || 'Confirmed'}
+                </span>
+                <button
+                  type="button"
+                  onClick={refreshPlacedOrder}
+                  disabled={refreshingOrder}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-gray-200 hover:border-brand-400 text-[10px] font-bold text-gray-600 hover:text-brand-600 transition"
+                >
+                  <RotateCcw className={`w-3 h-3 ${refreshingOrder ? 'animate-spin text-brand-600' : ''}`} />
+                  <span>{refreshingOrder ? 'Syncing' : 'Refresh'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between border-b border-gray-200 pb-2">
@@ -768,12 +847,39 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            {placedOrderDetails.tracking_id && (
+            {(placedOrderDetails.courier_name || placedOrderDetails.delivery_provider) && (
+              <div className="flex items-center justify-between border-b border-gray-200 pb-2">
+                <span className="text-gray-500">Delivery Partner:</span>
+                <span className="font-bold text-navy-950">
+                  {placedOrderDetails.delivery_provider || placedOrderDetails.courier_name}
+                </span>
+              </div>
+            )}
+
+            {(placedOrderDetails.awb_number || placedOrderDetails.tracking_id) && (
               <div className="flex items-center justify-between border-b border-gray-200 pb-2">
                 <span className="text-gray-500">Tracking / AWB Number:</span>
                 <span className="font-mono font-bold text-brand-600">
-                  {placedOrderDetails.tracking_id}
+                  {placedOrderDetails.awb_number || placedOrderDetails.tracking_id}
                 </span>
+              </div>
+            )}
+
+            {placedOrderDetails.estimated_delivery_date && (
+              <div className="flex items-center justify-between border-b border-gray-200 pb-2">
+                <span className="text-gray-500">Estimated Delivery:</span>
+                <span className="font-bold text-emerald-700">
+                  {placedOrderDetails.estimated_delivery_date}
+                </span>
+              </div>
+            )}
+
+            {placedOrderDetails.tracking_notes && (
+              <div className="border-b border-gray-200 pb-2">
+                <span className="text-gray-500 block mb-0.5">Latest Delivery Update:</span>
+                <p className="text-navy-950 font-medium leading-relaxed">
+                  {placedOrderDetails.tracking_notes}
+                </p>
               </div>
             )}
 
