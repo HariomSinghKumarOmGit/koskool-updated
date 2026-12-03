@@ -1,5 +1,12 @@
 import { supabase } from '@/lib/supabase';
-import { PRODUCTS, Product, getProductsByCollection } from '@/data/products';
+import {
+  PRODUCTS,
+  Product,
+  ColorVariant,
+  ProductSpecItem,
+  ProductFaqItem,
+  getProductsByCollection,
+} from '@/data/products';
 import { ProductReview, DEFAULT_PRODUCT_REVIEWS, generateSeedReviewsForProduct } from '@/data/defaultReviews';
 import { SavedColor, DEFAULT_SAVED_COLORS, registerCustomColors } from '@/data/colors';
 import {
@@ -201,9 +208,27 @@ const LOCAL_STORAGE_FOOTWEAR_CATEGORIES_KEY = 'koskool_footwear_categories_cache
 const LOCAL_STORAGE_HERO_SLIDES_KEY = 'koskool_hero_slides_cache';
 const LOCAL_STORAGE_SCHOOL_LEVELS_KEY = 'koskool_school_levels_cache';
 const LOCAL_STORAGE_FEATURED_PRODUCT_KEY = 'koskool_featured_product_cache';
+const LOCAL_STORAGE_PRODUCT_EXTENDED_FIELDS_KEY = 'koskool_product_extended_fields_v1';
+const LOCAL_STORAGE_PRODUCTS_SYNC_TS_KEY = 'koskool_products_sync_ts';
 
 export function broadcastDataChange(topic?: string) {
   if (typeof window !== 'undefined') {
+    if (topic === 'products') {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_PRODUCTS_SYNC_TS_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const ch = new BroadcastChannel('koskool_products_channel');
+          ch.postMessage({ topic: 'products', timestamp: Date.now() });
+          ch.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
     window.dispatchEvent(new CustomEvent('koskool_data_updated', { detail: { topic } }));
     window.dispatchEvent(new CustomEvent('koskool_homepage_config_updated'));
     window.dispatchEvent(new CustomEvent('koskool_categories_updated'));
@@ -227,13 +252,43 @@ interface CacheEntry<T> {
   timestamp: number;
 }
 const CACHE_TTL_MS = 3 * 60 * 1000;
+const OVERRIDES_TTL_MS = 30 * 1000;
 const singleProductCache = new Map<string, CacheEntry<Product>>();
 const previewListCache = new Map<string, CacheEntry<Product[]>>();
+let shippingOverridesSyncedAt = 0;
+let extendedFieldsSyncedAt = 0;
 
 export function invalidateProductCaches() {
   singleProductCache.clear();
   previewListCache.clear();
   catalogCache = null;
+  shippingOverridesSyncedAt = 0;
+  extendedFieldsSyncedAt = 0;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (
+      e.key === LOCAL_STORAGE_PRODUCTS_SYNC_TS_KEY ||
+      e.key === LOCAL_STORAGE_PRODUCTS_KEY ||
+      e.key === LOCAL_STORAGE_PRODUCT_EXTENDED_FIELDS_KEY ||
+      e.key === 'koskool_product_shipping_overrides_v1'
+    ) {
+      invalidateProductCaches();
+      window.dispatchEvent(new CustomEvent('koskool_products_updated'));
+    }
+  });
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel('koskool_products_channel');
+      ch.onmessage = () => {
+        invalidateProductCaches();
+        window.dispatchEvent(new CustomEvent('koskool_products_updated'));
+      };
+    } catch {
+      // ignore
+    }
+  }
 }
 
 // Helper to get or set local cache
@@ -453,7 +508,10 @@ function getProductShippingOverridesCached(): Record<string, number | null> {
   return getCache<Record<string, number | null>>(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, {});
 }
 
-async function syncProductShippingOverridesFromDb(): Promise<Record<string, number | null>> {
+async function syncProductShippingOverridesFromDb(force = false): Promise<Record<string, number | null>> {
+  if (!force && shippingOverridesSyncedAt > 0 && Date.now() - shippingOverridesSyncedAt < OVERRIDES_TTL_MS) {
+    return getProductShippingOverridesCached();
+  }
   try {
     const { data, error } = await supabase
       .from('app_settings')
@@ -464,6 +522,7 @@ async function syncProductShippingOverridesFromDb(): Promise<Record<string, numb
     if (!error && data?.value && typeof data.value === 'object') {
       const map = data.value as Record<string, number | null>;
       setCache(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, map);
+      shippingOverridesSyncedAt = Date.now();
       return map;
     }
   } catch {
@@ -473,7 +532,7 @@ async function syncProductShippingOverridesFromDb(): Promise<Record<string, numb
 }
 
 async function saveProductShippingOverride(productId: string, shippingCharge: number | null) {
-  const current = await syncProductShippingOverridesFromDb();
+  const current = await syncProductShippingOverridesFromDb(true);
   const next = { ...current };
   if (shippingCharge === null || shippingCharge === undefined) {
     delete next[productId];
@@ -481,6 +540,7 @@ async function saveProductShippingOverride(productId: string, shippingCharge: nu
     next[productId] = shippingCharge;
   }
   setCache(LOCAL_STORAGE_PRODUCT_SHIPPING_OVERRIDES_KEY, next);
+  shippingOverridesSyncedAt = Date.now();
   try {
     await supabase.from('app_settings').upsert(
       { key: 'product_shipping_overrides', value: next, updated_at: new Date().toISOString() },
@@ -488,6 +548,81 @@ async function saveProductShippingOverride(productId: string, shippingCharge: nu
     );
   } catch {
     // ignore
+  }
+}
+
+export interface ProductExtendedFields {
+  sizePrices?: Record<string, number>;
+  colorVariants?: ColorVariant[];
+  categoryOptions?: string[];
+  specifications?: ProductSpecItem[];
+  tradeInfo?: ProductSpecItem[];
+  faqs?: ProductFaqItem[];
+  additionalInfo?: string;
+  shippingInfo?: string;
+}
+
+function getProductExtendedFieldsCached(): Record<string, ProductExtendedFields> {
+  return getCache<Record<string, ProductExtendedFields>>(LOCAL_STORAGE_PRODUCT_EXTENDED_FIELDS_KEY, {});
+}
+
+async function syncProductExtendedFieldsFromDb(force = false): Promise<Record<string, ProductExtendedFields>> {
+  if (!force && extendedFieldsSyncedAt > 0 && Date.now() - extendedFieldsSyncedAt < OVERRIDES_TTL_MS) {
+    return getProductExtendedFieldsCached();
+  }
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'product_extended_fields')
+      .maybeSingle();
+
+    if (!error && data?.value && typeof data.value === 'object') {
+      const map = data.value as Record<string, ProductExtendedFields>;
+      setCache(LOCAL_STORAGE_PRODUCT_EXTENDED_FIELDS_KEY, map);
+      extendedFieldsSyncedAt = Date.now();
+      return map;
+    }
+  } catch {
+    // ignore
+  }
+  return getProductExtendedFieldsCached();
+}
+
+async function saveProductExtendedFields(
+  productId: string,
+  fields: Partial<ProductExtendedFields>,
+  clearKeys: (keyof ProductExtendedFields)[] = []
+) {
+  const current = await syncProductExtendedFieldsFromDb(true);
+  const existing = { ...(current[productId] || {}) };
+
+  for (const k of clearKeys) {
+    delete existing[k];
+  }
+
+  for (const [k, v] of Object.entries(fields)) {
+    if (v !== undefined) {
+      (existing as any)[k] = v;
+    }
+  }
+
+  const next = { ...current };
+  if (Object.keys(existing).length === 0) {
+    delete next[productId];
+  } else {
+    next[productId] = existing;
+  }
+
+  setCache(LOCAL_STORAGE_PRODUCT_EXTENDED_FIELDS_KEY, next);
+  extendedFieldsSyncedAt = Date.now();
+  try {
+    await supabase.from('app_settings').upsert(
+      { key: 'product_extended_fields', value: next, updated_at: new Date().toISOString() },
+      { onConflict: 'key' }
+    );
+  } catch (err) {
+    console.warn('saveProductExtendedFields Supabase warning:', err);
   }
 }
 
@@ -538,7 +673,14 @@ async function savePromoShippingRule(code: string, meta: PromoShippingRuleMeta |
 // 1. PRODUCTS API
 // ==========================================
 
-export function formatDbProduct(item: any): Product {
+export const LEGACY_WING_IDS = new Set(['kindergarten', 'middle-wing', 'senior-wing']);
+
+function filterLegacyWingTags(levels: unknown): string[] {
+  if (!Array.isArray(levels)) return [];
+  return levels.filter((lvl) => !LEGACY_WING_IDS.has(String(lvl).toLowerCase()));
+}
+
+function formatDbProduct(item: any): Product {
   const price = Number(item.price);
   const originalPrice = Number(item.original_price ?? item.originalPrice ?? item.price);
   const discountPercent = item.discount_percent ?? item.discountPercent ?? (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : undefined);
@@ -546,6 +688,46 @@ export function formatDbProduct(item: any): Product {
   const overrides = getProductShippingOverridesCached();
   const hasOverride = Object.prototype.hasOwnProperty.call(overrides, item.id);
   const shippingCharge = dbShippingCharge !== null ? dbShippingCharge : (hasOverride ? normalizeProductShippingCharge(overrides[item.id]) : null);
+
+  const extMap = getProductExtendedFieldsCached();
+  const extFields = extMap[item.id] || extMap[item.slug] || {};
+  const seedProduct = PRODUCTS.find((p) => p.id === item.id || p.slug === item.slug);
+
+  const rawSpecs = item.specifications;
+  const hasSpecsCol = Object.prototype.hasOwnProperty.call(item, 'specifications');
+  const specifications = Array.isArray(rawSpecs) && rawSpecs.length > 0
+    ? rawSpecs
+    : hasSpecsCol
+      ? (extFields.specifications ?? [])
+      : (extFields.specifications ?? seedProduct?.specifications);
+
+  const rawTrade = item.trade_info ?? item.tradeInfo;
+  const hasTradeCol = Object.prototype.hasOwnProperty.call(item, 'trade_info') || Object.prototype.hasOwnProperty.call(item, 'tradeInfo');
+  const tradeInfo = Array.isArray(rawTrade) && rawTrade.length > 0
+    ? rawTrade
+    : hasTradeCol
+      ? (extFields.tradeInfo ?? [])
+      : (extFields.tradeInfo ?? seedProduct?.tradeInfo);
+
+  const rawFaqs = item.faqs;
+  const hasFaqsCol = Object.prototype.hasOwnProperty.call(item, 'faqs');
+  const faqs = Array.isArray(rawFaqs) && rawFaqs.length > 0
+    ? rawFaqs
+    : hasFaqsCol
+      ? (extFields.faqs ?? [])
+      : (extFields.faqs ?? seedProduct?.faqs);
+
+  const rawAdditional = item.additional_info ?? item.additionalInfo;
+  const additionalInfo =
+    rawAdditional !== undefined && rawAdditional !== null
+      ? rawAdditional
+      : (extFields.additionalInfo ?? seedProduct?.additionalInfo ?? undefined);
+
+  const rawShippingInfo = item.shipping_info ?? item.shippingInfo;
+  const shippingInfo =
+    rawShippingInfo !== undefined && rawShippingInfo !== null
+      ? rawShippingInfo
+      : (extFields.shippingInfo ?? seedProduct?.shippingInfo ?? undefined);
 
   return {
     id: item.id,
@@ -556,23 +738,23 @@ export function formatDbProduct(item: any): Product {
     originalPrice,
     discountPercent,
     gender: item.gender || 'boys',
-    schoolLevel: item.school_level ?? item.schoolLevel ?? [],
+    schoolLevel: filterLegacyWingTags(item.school_level ?? item.schoolLevel),
     productType: item.product_type ?? item.productType ?? 'school-shoes',
     accessoryCategory: item.accessory_category ?? item.accessoryCategory,
     bagCategory: item.bag_category ?? item.bagCategory,
     sizes: item.sizes && item.sizes.length > 0 ? item.sizes : ['1', '2', '3', '4'],
     colours: item.colours && item.colours.length > 0 ? item.colours : ['Black'],
     primaryColour: item.primary_colour ?? item.primaryColour ?? 'Black',
-    colorVariants: item.color_variants ?? item.colorVariants ?? undefined,
-    categoryOptions: item.category_options ?? item.categoryOptions ?? undefined,
-    additionalInfo: item.additional_info ?? item.additionalInfo ?? undefined,
-    shippingInfo: item.shipping_info ?? item.shippingInfo ?? undefined,
-    specifications: Array.isArray(item.specifications) ? item.specifications : undefined,
-    tradeInfo: Array.isArray(item.trade_info ?? item.tradeInfo) ? (item.trade_info ?? item.tradeInfo) : undefined,
-    faqs: Array.isArray(item.faqs) ? item.faqs : undefined,
+    colorVariants: item.color_variants ?? item.colorVariants ?? extFields.colorVariants ?? seedProduct?.colorVariants ?? undefined,
+    categoryOptions: item.category_options ?? item.categoryOptions ?? extFields.categoryOptions ?? seedProduct?.categoryOptions ?? undefined,
+    additionalInfo,
+    shippingInfo,
+    specifications,
+    tradeInfo,
+    faqs,
     shippingCharge,
     capacity: item.capacity,
-    sizePrices: item.size_prices ?? item.sizePrices ?? PRODUCTS.find((p) => p.id === item.id || p.slug === item.slug)?.sizePrices,
+    sizePrices: item.size_prices ?? item.sizePrices ?? extFields.sizePrices ?? seedProduct?.sizePrices,
     images: item.images && item.images.length > 0 ? item.images : ['/images/products/school-shoes-black-dlx.jpg'],
     rating: Number(item.rating ?? 4.8),
     reviewCount: Number(item.review_count ?? item.reviewCount ?? 100),
@@ -592,18 +774,26 @@ export function formatDbProduct(item: any): Product {
  */
 export const getProductById = getProductBySlugOrId;
 
-export async function getProductBySlugOrId(slugOrId: string): Promise<Product | null> {
+export async function getProductBySlugOrId(
+  slugOrId: string,
+  options?: { forceRefresh?: boolean }
+): Promise<Product | null> {
   if (!slugOrId) return null;
 
-  // 1. Check in-memory single product cache first
-  const cached = singleProductCache.get(slugOrId);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-    return cached.data;
+  // 1. Check in-memory single product cache first (unless forceRefresh requested)
+  if (!options?.forceRefresh) {
+    const cached = singleProductCache.get(slugOrId);
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+      return cached.data;
+    }
   }
 
-  // 2. Fetch specific product from Supabase
+  // 2. Fetch specific product from Supabase (source of truth)
   try {
-    await syncProductShippingOverridesFromDb();
+    await Promise.all([
+      syncProductShippingOverridesFromDb(Boolean(options?.forceRefresh)),
+      syncProductExtendedFieldsFromDb(Boolean(options?.forceRefresh)),
+    ]);
     const { data, error } = await supabase
       .from('products')
       .select('*')
@@ -613,15 +803,21 @@ export async function getProductBySlugOrId(slugOrId: string): Promise<Product | 
 
     if (!error && data) {
       const prod = formatDbProduct(data);
-      // Overlay any local updates if present
-      const localProducts = getCache<Product[]>(LOCAL_STORAGE_PRODUCTS_KEY, []);
-      const locallyEdited = localProducts.find((p) => p.slug === slugOrId || p.id === slugOrId);
-      const finalProd = locallyEdited ? { ...prod, ...locallyEdited } : prod;
 
-      singleProductCache.set(slugOrId, { data: finalProd, timestamp: Date.now() });
-      if (finalProd.slug !== slugOrId) singleProductCache.set(finalProd.slug, { data: finalProd, timestamp: Date.now() });
-      if (finalProd.id !== slugOrId) singleProductCache.set(finalProd.id, { data: finalProd, timestamp: Date.now() });
-      return finalProd;
+      // Keep local fallback cache synced with Supabase truth
+      const localProducts = getCache<Product[]>(LOCAL_STORAGE_PRODUCTS_KEY, []);
+      const idx = localProducts.findIndex((p) => p.id === prod.id || p.slug === prod.slug);
+      if (idx > -1) {
+        localProducts[idx] = prod;
+      } else {
+        localProducts.push(prod);
+      }
+      setCache(LOCAL_STORAGE_PRODUCTS_KEY, localProducts);
+
+      singleProductCache.set(slugOrId, { data: prod, timestamp: Date.now() });
+      if (prod.slug !== slugOrId) singleProductCache.set(prod.slug, { data: prod, timestamp: Date.now() });
+      if (prod.id !== slugOrId) singleProductCache.set(prod.id, { data: prod, timestamp: Date.now() });
+      return prod;
     }
   } catch (err) {
     console.warn('Supabase single product fetch warning:', err);
@@ -664,7 +860,10 @@ export async function getPreviewProducts(options?: {
   }
 
   try {
-    await syncProductShippingOverridesFromDb();
+    await Promise.all([
+      syncProductShippingOverridesFromDb(),
+      syncProductExtendedFieldsFromDb(),
+    ]);
     let query = supabase
       .from('products')
       .select('id, slug, name, brand, price, original_price, discount_percent, gender, school_level, product_type, sizes, colours, primary_colour, images, rating, review_count, is_popular, is_new_arrival, in_stock, display_order')
@@ -736,16 +935,19 @@ export async function getPreviewProducts(options?: {
  */
 let catalogCache: { data: Product[]; timestamp: number } | null = null;
 
-export async function getAllCatalogProducts(): Promise<Product[]> {
-  if (catalogCache && Date.now() - catalogCache.timestamp < CACHE_TTL_MS) {
+export async function getAllCatalogProducts(options?: { forceRefresh?: boolean }): Promise<Product[]> {
+  if (!options?.forceRefresh && catalogCache && Date.now() - catalogCache.timestamp < CACHE_TTL_MS) {
     return catalogCache.data;
   }
 
-  // Read locally cached products (including newly added/edited in admin)
+  // Read locally cached products only as fallback if Supabase fails
   const localProducts = getCache<Product[]>(LOCAL_STORAGE_PRODUCTS_KEY, []);
 
   try {
-    await syncProductShippingOverridesFromDb();
+    await Promise.all([
+      syncProductShippingOverridesFromDb(Boolean(options?.forceRefresh)),
+      syncProductExtendedFieldsFromDb(Boolean(options?.forceRefresh)),
+    ]);
     const { data, error } = await supabase
       .from('products')
       .select('*')
@@ -755,16 +957,8 @@ export async function getAllCatalogProducts(): Promise<Product[]> {
 
     if (!error && data && data.length > 0) {
       const formatted = data.map(formatDbProduct);
-      const mergedMap = new Map<string, Product>();
-      formatted.forEach((p) => mergedMap.set(p.id, p));
-      
-      // Overlay local products
-      localProducts.forEach((p: any) => {
-        if (p.is_active !== false) {
-          mergedMap.set(p.id, p);
-        }
-      });
-      const result = Array.from(mergedMap.values()).filter(
+      setCache(LOCAL_STORAGE_PRODUCTS_KEY, formatted);
+      const result = formatted.filter(
         (p) =>
           !['bags', 'accessories', 'sandals'].includes(p.productType) &&
           p.gender !== 'mens' &&
@@ -805,7 +999,10 @@ export async function getCollectionProducts(slug: string, options?: { limit?: nu
   const offset = (page - 1) * limit;
 
   try {
-    await syncProductShippingOverridesFromDb();
+    await Promise.all([
+      syncProductShippingOverridesFromDb(),
+      syncProductExtendedFieldsFromDb(),
+    ]);
     let query = supabase.from('products').select('*', { count: 'exact' }).eq('is_active', true);
 
     if (slug === 'boys' || slug === 'girls' || slug === 'kids' || slug === 'unisex') {
@@ -855,7 +1052,10 @@ export async function getProducts(params?: {
 
   // Attempt Supabase fetch
   try {
-    await syncProductShippingOverridesFromDb();
+    await Promise.all([
+      syncProductShippingOverridesFromDb(),
+      syncProductExtendedFieldsFromDb(),
+    ]);
     let query = supabase.from('products').select('*', { count: 'exact' });
 
     if (params?.category && params.category !== 'all') {
@@ -950,17 +1150,87 @@ function normalizeSizePrices(sizePrices?: Record<string, number | string>): Reco
   return cleaned;
 }
 
-export async function createProduct(product: Partial<Product>): Promise<{ success: boolean; data?: any; error?: string }> {
-  const newId = product.id || `ks-${Date.now().toString(36)}`;
-  const slug = product.slug || product.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || newId;
+function extractMissingColumnName(error: any): string | null {
+  const msg = String(error?.message || '');
+  const patterns = [
+    /Could not find the '([^']+)' column/i,
+    /column "([^"]+)" of relation "[^"]+" does not exist/i,
+    /column [a-z0-9_]+\.([a-z0-9_]+) does not exist/i,
+    /column "([^"]+)" does not exist/i,
+  ];
+  for (const rx of patterns) {
+    const match = msg.match(rx);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
 
+function isMissingColumnError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('column');
+}
+
+async function writeProductWithColumnFallback(
+  mode: 'insert' | 'update',
+  payload: Record<string, any>,
+  id?: string
+): Promise<{ ok: boolean; matchedRows: number; strippedColumns: Set<string>; error?: string }> {
+  const working: Record<string, any> = { ...payload };
+  const strippedColumns = new Set<string>();
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const query =
+      mode === 'insert'
+        ? supabase.from('products').insert([working]).select('id')
+        : supabase.from('products').update(working).eq('id', id!).select('id');
+
+    const { data, error } = await query;
+    if (!error) {
+      return {
+        ok: true,
+        matchedRows: Array.isArray(data) ? data.length : 0,
+        strippedColumns,
+      };
+    }
+
+    if (isMissingColumnError(error)) {
+      const missingCol = extractMissingColumnName(error);
+      if (missingCol && Object.prototype.hasOwnProperty.call(working, missingCol)) {
+        strippedColumns.add(missingCol);
+        delete working[missingCol];
+        continue;
+      }
+    }
+
+    return {
+      ok: false,
+      matchedRows: 0,
+      strippedColumns,
+      error: error.message || 'Supabase product write failed',
+    };
+  }
+
+  return {
+    ok: false,
+    matchedRows: 0,
+    strippedColumns,
+    error: 'Exceeded column fallback retries while saving product to Supabase',
+  };
+}
+
+function buildProductDbRow(product: Partial<Product>, id: string, slug: string): Record<string, any> {
   const price = Number(product.price) || 499;
   const originalPrice = Number(product.originalPrice) || price || 699;
-  const discountPercent = product.discountPercent ?? (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0);
+  const discountPercent =
+    product.discountPercent ??
+    (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0);
   const normalizedSizePrices = normalizeSizePrices(product.sizePrices);
+  const normalizedShippingCharge = normalizeProductShippingCharge(product.shippingCharge);
 
-  const dbPayload: any = {
-    id: newId,
+  const row: Record<string, any> = {
+    id,
     slug,
     name: product.name,
     brand: product.brand || 'KOSKOOL',
@@ -975,7 +1245,10 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     sizes: product.sizes || ['1', '2', '3', '4'],
     colours: product.colours || ['Black'],
     primary_colour: product.primaryColour || 'Black',
-    images: product.images && product.images.length > 0 ? product.images : ['/images/products/school-shoes-black-dlx.jpg'],
+    images:
+      product.images && product.images.length > 0
+        ? product.images
+        : ['/images/products/school-shoes-black-dlx.jpg'],
     rating: Number(product.rating ?? 4.8),
     review_count: Number(product.reviewCount ?? 100),
     features: product.features || [],
@@ -989,42 +1262,122 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     display_order: 1,
   };
 
-  if (product.colorVariants) dbPayload.color_variants = product.colorVariants;
-  if (product.categoryOptions) dbPayload.category_options = product.categoryOptions;
-  if (product.additionalInfo) dbPayload.additional_info = product.additionalInfo;
-  if (product.shippingInfo) dbPayload.shipping_info = product.shippingInfo;
-  if (Array.isArray(product.specifications)) dbPayload.specifications = product.specifications;
-  if (Array.isArray(product.tradeInfo)) dbPayload.trade_info = product.tradeInfo;
-  if (Array.isArray(product.faqs)) dbPayload.faqs = product.faqs;
-  const normalizedShippingCharge = normalizeProductShippingCharge(product.shippingCharge);
-  if (normalizedShippingCharge !== null) dbPayload.shipping_charge = normalizedShippingCharge;
-  if (normalizedSizePrices !== undefined) dbPayload.size_prices = normalizedSizePrices;
+  if (product.colorVariants !== undefined) row.color_variants = product.colorVariants;
+  if (product.categoryOptions !== undefined) row.category_options = product.categoryOptions;
+  if (product.additionalInfo !== undefined) row.additional_info = product.additionalInfo;
+  if (product.shippingInfo !== undefined) row.shipping_info = product.shippingInfo;
+  if (Array.isArray(product.specifications)) row.specifications = product.specifications;
+  if (Array.isArray(product.tradeInfo)) row.trade_info = product.tradeInfo;
+  if (Array.isArray(product.faqs)) row.faqs = product.faqs;
+  if (normalizedShippingCharge !== null) row.shipping_charge = normalizedShippingCharge;
+  if (normalizedSizePrices !== undefined) row.size_prices = normalizedSizePrices;
 
-  // Try Supabase insert
-  try {
-    const { data, error } = await supabase.from('products').insert([dbPayload]).select().single();
-    if (error) {
-      console.warn('Supabase product insert warning:', error.message);
-      // Retry without extended schema columns if column not found
-      if (error.message.includes('column') || error.code === '42703') {
-        const fallbackPayload = { ...dbPayload };
-        delete fallbackPayload.color_variants;
-        delete fallbackPayload.category_options;
-        delete fallbackPayload.additional_info;
-        delete fallbackPayload.shipping_info;
-        delete fallbackPayload.specifications;
-        delete fallbackPayload.trade_info;
-        delete fallbackPayload.faqs;
-        delete fallbackPayload.shipping_charge;
-        delete fallbackPayload.size_prices;
-        await supabase.from('products').insert([fallbackPayload]);
-      }
+  return row;
+}
+
+async function syncExtendedFieldsForProduct(
+  productId: string,
+  payload: Partial<Product>,
+  strippedColumns: Set<string>
+) {
+  const extToSave: Partial<ProductExtendedFields> = {};
+  const clearKeys: (keyof ProductExtendedFields)[] = [];
+
+  if (payload.sizePrices !== undefined) {
+    const cleaned = normalizeSizePrices(payload.sizePrices) || {};
+    if (strippedColumns.has('size_prices')) {
+      extToSave.sizePrices = cleaned;
+    } else {
+      clearKeys.push('sizePrices');
     }
-  } catch (err) {
-    console.warn('Supabase product insert catch:', err);
+  }
+  if (payload.colorVariants !== undefined) {
+    if (strippedColumns.has('color_variants')) {
+      extToSave.colorVariants = payload.colorVariants;
+    } else {
+      clearKeys.push('colorVariants');
+    }
+  }
+  if (payload.categoryOptions !== undefined) {
+    if (strippedColumns.has('category_options')) {
+      extToSave.categoryOptions = payload.categoryOptions;
+    } else {
+      clearKeys.push('categoryOptions');
+    }
+  }
+  if (Array.isArray(payload.specifications)) {
+    if (strippedColumns.has('specifications')) {
+      extToSave.specifications = payload.specifications;
+    } else {
+      clearKeys.push('specifications');
+    }
+  }
+  if (Array.isArray(payload.tradeInfo)) {
+    if (strippedColumns.has('trade_info')) {
+      extToSave.tradeInfo = payload.tradeInfo;
+    } else {
+      clearKeys.push('tradeInfo');
+    }
+  }
+  if (Array.isArray(payload.faqs)) {
+    if (strippedColumns.has('faqs')) {
+      extToSave.faqs = payload.faqs;
+    } else {
+      clearKeys.push('faqs');
+    }
+  }
+  if (payload.additionalInfo !== undefined) {
+    if (strippedColumns.has('additional_info')) {
+      extToSave.additionalInfo = payload.additionalInfo;
+    } else {
+      clearKeys.push('additionalInfo');
+    }
+  }
+  if (payload.shippingInfo !== undefined) {
+    if (strippedColumns.has('shipping_info')) {
+      extToSave.shippingInfo = payload.shippingInfo;
+    } else {
+      clearKeys.push('shippingInfo');
+    }
+  }
+
+  if (Object.keys(extToSave).length > 0 || clearKeys.length > 0) {
+    await saveProductExtendedFields(productId, extToSave, clearKeys);
+  }
+}
+
+export async function createProduct(product: Partial<Product>): Promise<{ success: boolean; data?: any; error?: string }> {
+  const newId = product.id || `ks-${Date.now().toString(36)}`;
+  const slug = product.slug || product.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || newId;
+
+  const price = Number(product.price) || 499;
+  const originalPrice = Number(product.originalPrice) || price || 699;
+  const discountPercent =
+    product.discountPercent ??
+    (originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0);
+  const normalizedSizePrices = normalizeSizePrices(product.sizePrices);
+  const normalizedShippingCharge = normalizeProductShippingCharge(product.shippingCharge);
+  const dbPayload = buildProductDbRow(product, newId, slug);
+
+  let writeResult: { ok: boolean; matchedRows: number; strippedColumns: Set<string>; error?: string } = {
+    ok: false,
+    matchedRows: 0,
+    strippedColumns: new Set<string>(),
+  };
+
+  try {
+    writeResult = await writeProductWithColumnFallback('insert', dbPayload);
+    if (!writeResult.ok) {
+      console.error('Supabase product insert error:', writeResult.error);
+      return { success: false, error: writeResult.error || 'Failed to save product to Supabase' };
+    }
+  } catch (err: any) {
+    console.error('Supabase product insert catch:', err);
+    return { success: false, error: err?.message || 'Failed to save product to Supabase' };
   }
 
   await saveProductShippingOverride(newId, normalizedShippingCharge);
+  await syncExtendedFieldsForProduct(newId, { ...product, sizePrices: normalizedSizePrices }, writeResult.strippedColumns);
 
   // Update local cache
   const cached = getCache<any[]>(LOCAL_STORAGE_PRODUCTS_KEY, [...PRODUCTS]);
@@ -1067,76 +1420,91 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   cached.unshift(newProduct);
   setCache(LOCAL_STORAGE_PRODUCTS_KEY, cached);
   invalidateProductCaches();
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('koskool_products_updated'));
-  }
+  broadcastDataChange('products');
 
   return { success: true, data: newProduct };
 }
 
-export async function updateProduct(id: string, updates: Partial<Product & { is_active?: boolean; display_order?: number }>) {
-  // Try Supabase update
-  try {
-    const dbUpdates: any = { updated_at: new Date().toISOString() };
-    if (updates.name !== undefined) dbUpdates.name = updates.name;
-    if (updates.brand !== undefined) dbUpdates.brand = updates.brand;
-    if (updates.price !== undefined) dbUpdates.price = Number(updates.price);
-    if (updates.originalPrice !== undefined) dbUpdates.original_price = Number(updates.originalPrice);
-    if (updates.discountPercent !== undefined) dbUpdates.discount_percent = Number(updates.discountPercent);
-    if (updates.productType !== undefined) dbUpdates.product_type = updates.productType;
-    if (updates.gender !== undefined) dbUpdates.gender = updates.gender;
-    if (updates.description !== undefined) dbUpdates.description = updates.description;
-    if (updates.images !== undefined) dbUpdates.images = updates.images;
-    if (updates.sizes !== undefined) dbUpdates.sizes = updates.sizes;
-    if (updates.sizePrices !== undefined) dbUpdates.size_prices = normalizeSizePrices(updates.sizePrices) || {};
-    if (updates.colours !== undefined) dbUpdates.colours = updates.colours;
-    if (updates.primaryColour !== undefined) dbUpdates.primary_colour = updates.primaryColour;
-    if (updates.rating !== undefined) dbUpdates.rating = Number(updates.rating);
-    if (updates.reviewCount !== undefined) dbUpdates.review_count = Number(updates.reviewCount);
-    if (updates.material !== undefined) dbUpdates.material = updates.material;
-    if (updates.closureType !== undefined) dbUpdates.closure_type = updates.closureType;
-    if (updates.schoolLevel !== undefined) dbUpdates.school_level = updates.schoolLevel;
-    if (updates.features !== undefined) dbUpdates.features = updates.features;
-    if (updates.inStock !== undefined) dbUpdates.in_stock = updates.inStock;
-    if (updates.isPopular !== undefined) dbUpdates.is_popular = updates.isPopular;
-    if (updates.isNewArrival !== undefined) dbUpdates.is_new_arrival = updates.isNewArrival;
-    if (updates.colorVariants !== undefined) dbUpdates.color_variants = updates.colorVariants;
-    if (updates.categoryOptions !== undefined) dbUpdates.category_options = updates.categoryOptions;
-    if (updates.additionalInfo !== undefined) dbUpdates.additional_info = updates.additionalInfo;
-    if (updates.shippingInfo !== undefined) dbUpdates.shipping_info = updates.shippingInfo;
-    if (updates.specifications !== undefined) dbUpdates.specifications = updates.specifications;
-    if (updates.tradeInfo !== undefined) dbUpdates.trade_info = updates.tradeInfo;
-    if (updates.faqs !== undefined) dbUpdates.faqs = updates.faqs;
-    if (updates.shippingCharge !== undefined) {
-      dbUpdates.shipping_charge = normalizeProductShippingCharge(updates.shippingCharge);
-    }
-    if (updates.is_active !== undefined) dbUpdates.is_active = updates.is_active;
-    if (updates.display_order !== undefined) dbUpdates.display_order = updates.display_order;
+export async function updateProduct(
+  id: string,
+  updates: Partial<Product & { is_active?: boolean; display_order?: number }>
+): Promise<{ success: boolean; error?: string }> {
+  const dbUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (updates.slug !== undefined) dbUpdates.slug = updates.slug;
+  if (updates.name !== undefined) dbUpdates.name = updates.name;
+  if (updates.brand !== undefined) dbUpdates.brand = updates.brand;
+  if (updates.price !== undefined) dbUpdates.price = Number(updates.price);
+  if (updates.originalPrice !== undefined) dbUpdates.original_price = Number(updates.originalPrice);
+  if (updates.discountPercent !== undefined) dbUpdates.discount_percent = Number(updates.discountPercent);
+  if (updates.productType !== undefined) dbUpdates.product_type = updates.productType;
+  if (updates.gender !== undefined) dbUpdates.gender = updates.gender;
+  if (updates.description !== undefined) dbUpdates.description = updates.description;
+  if (updates.images !== undefined) dbUpdates.images = updates.images;
+  if (updates.sizes !== undefined) dbUpdates.sizes = updates.sizes;
+  if (updates.sizePrices !== undefined) dbUpdates.size_prices = normalizeSizePrices(updates.sizePrices) || {};
+  if (updates.colours !== undefined) dbUpdates.colours = updates.colours;
+  if (updates.primaryColour !== undefined) dbUpdates.primary_colour = updates.primaryColour;
+  if (updates.rating !== undefined) dbUpdates.rating = Number(updates.rating);
+  if (updates.reviewCount !== undefined) dbUpdates.review_count = Number(updates.reviewCount);
+  if (updates.material !== undefined) dbUpdates.material = updates.material;
+  if (updates.closureType !== undefined) dbUpdates.closure_type = updates.closureType;
+  if (updates.schoolLevel !== undefined) dbUpdates.school_level = updates.schoolLevel;
+  if (updates.features !== undefined) dbUpdates.features = updates.features;
+  if (updates.inStock !== undefined) dbUpdates.in_stock = updates.inStock;
+  if (updates.isPopular !== undefined) dbUpdates.is_popular = updates.isPopular;
+  if (updates.isNewArrival !== undefined) dbUpdates.is_new_arrival = updates.isNewArrival;
+  if (updates.colorVariants !== undefined) dbUpdates.color_variants = updates.colorVariants;
+  if (updates.categoryOptions !== undefined) dbUpdates.category_options = updates.categoryOptions;
+  if (updates.additionalInfo !== undefined) dbUpdates.additional_info = updates.additionalInfo;
+  if (updates.shippingInfo !== undefined) dbUpdates.shipping_info = updates.shippingInfo;
+  if (updates.specifications !== undefined) dbUpdates.specifications = updates.specifications;
+  if (updates.tradeInfo !== undefined) dbUpdates.trade_info = updates.tradeInfo;
+  if (updates.faqs !== undefined) dbUpdates.faqs = updates.faqs;
+  if (updates.shippingCharge !== undefined) {
+    dbUpdates.shipping_charge = normalizeProductShippingCharge(updates.shippingCharge);
+  }
+  if (updates.is_active !== undefined) dbUpdates.is_active = updates.is_active;
+  if (updates.display_order !== undefined) dbUpdates.display_order = updates.display_order;
 
-    const { error } = await supabase.from('products').update(dbUpdates).eq('id', id);
-    if (error) {
-      console.warn('Supabase product update error:', error.message);
-      if (error.message.includes('column') || error.code === '42703') {
-        const safeUpdates = { ...dbUpdates };
-        delete safeUpdates.color_variants;
-        delete safeUpdates.category_options;
-        delete safeUpdates.additional_info;
-        delete safeUpdates.shipping_info;
-        delete safeUpdates.specifications;
-        delete safeUpdates.trade_info;
-        delete safeUpdates.faqs;
-        delete safeUpdates.shipping_charge;
-        delete safeUpdates.size_prices;
-        await supabase.from('products').update(safeUpdates).eq('id', id);
-      }
+  let strippedColumns = new Set<string>();
+
+  try {
+    let writeResult = await writeProductWithColumnFallback('update', dbUpdates, id);
+    if (!writeResult.ok) {
+      console.error('Supabase product update error:', writeResult.error);
+      return { success: false, error: writeResult.error || 'Failed to update product in Supabase' };
     }
-  } catch {
-    // ignore
+    strippedColumns = writeResult.strippedColumns;
+
+    // If product doesn't exist in Supabase yet (e.g. a seed product edited for first time), insert it
+    if (writeResult.matchedRows === 0) {
+      const seedMatch = PRODUCTS.find((p) => p.id === id);
+      const localProducts = getCache<Product[]>(LOCAL_STORAGE_PRODUCTS_KEY, []);
+      const localMatch = localProducts.find((p) => p.id === id);
+      const mergedProduct: Partial<Product> = {
+        ...(seedMatch || {}),
+        ...(localMatch || {}),
+        ...updates,
+        id,
+      };
+      const slug = mergedProduct.slug || id;
+      const insertRow = buildProductDbRow(mergedProduct, id, slug);
+      const insertResult = await writeProductWithColumnFallback('insert', insertRow);
+      if (!insertResult.ok) {
+        console.error('Supabase product fallback insert error:', insertResult.error);
+        return { success: false, error: insertResult.error || 'Failed to save product to Supabase' };
+      }
+      strippedColumns = insertResult.strippedColumns;
+    }
+  } catch (err: any) {
+    console.error('Supabase product update catch:', err);
+    return { success: false, error: err?.message || 'Failed to update product in Supabase' };
   }
 
   if (updates.shippingCharge !== undefined) {
     await saveProductShippingOverride(id, normalizeProductShippingCharge(updates.shippingCharge));
   }
+  await syncExtendedFieldsForProduct(id, updates, strippedColumns);
 
   // Update local cache
   const cached = getCache<any[]>(LOCAL_STORAGE_PRODUCTS_KEY, [...PRODUCTS]);
@@ -1152,9 +1520,7 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
     setCache(LOCAL_STORAGE_PRODUCTS_KEY, cached);
   }
   invalidateProductCaches();
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('koskool_products_updated'));
-  }
+  broadcastDataChange('products');
 
   return { success: true };
 }
@@ -1166,13 +1532,23 @@ export async function deleteProduct(id: string) {
     // ignore
   }
 
+  await saveProductShippingOverride(id, null);
+  await saveProductExtendedFields(id, {}, [
+    'sizePrices',
+    'colorVariants',
+    'categoryOptions',
+    'specifications',
+    'tradeInfo',
+    'faqs',
+    'additionalInfo',
+    'shippingInfo',
+  ]);
+
   const cached = getCache<any[]>(LOCAL_STORAGE_PRODUCTS_KEY, [...PRODUCTS]);
   const filtered = cached.filter((p) => p.id !== id);
   setCache(LOCAL_STORAGE_PRODUCTS_KEY, filtered);
   invalidateProductCaches();
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('koskool_products_updated'));
-  }
+  broadcastDataChange('products');
 
   return { success: true };
 }
@@ -3826,6 +4202,33 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   },
 ];
 
+const LEGACY_WING_TEXT_RE = /\b(kindergarten|kinder|middle\s*wing|senior\s*wing|senior\s*&\s*middle\s*wing)\b/i;
+const LEGACY_WING_LINK_RE = /\/collections\/(kindergarten|middle-wing|senior-wing)\b/i;
+
+function sanitizeHeroSlide(slide: HeroSlide): HeroSlide {
+  const isLegacyRef = (text?: string, link?: string) =>
+    LEGACY_WING_TEXT_RE.test(text || '') || LEGACY_WING_LINK_RE.test(link || '');
+
+  const primaryLegacy = isLegacyRef(slide.primaryCtaText, slide.primaryCtaLink);
+  const secondaryLegacy = isLegacyRef(slide.secondaryCtaText, slide.secondaryCtaLink);
+  const tertiaryLegacy = isLegacyRef(slide.tertiaryCtaText, slide.tertiaryCtaLink);
+
+  return {
+    ...slide,
+    badge: LEGACY_WING_TEXT_RE.test(slide.badge || '') ? 'CUSTOMISED SCHOOLS' : slide.badge,
+    title: LEGACY_WING_TEXT_RE.test(slide.title || '') ? 'Built for Everyday Comfort' : slide.title,
+    subtitle: LEGACY_WING_TEXT_RE.test(slide.subtitle || '')
+      ? 'Uniform-compliant school footwear designed for comfort, grip, and daily school wear.'
+      : slide.subtitle,
+    primaryCtaText: primaryLegacy ? 'Explore Collection' : slide.primaryCtaText,
+    primaryCtaLink: primaryLegacy ? '/collections/all' : slide.primaryCtaLink,
+    secondaryCtaText: secondaryLegacy ? '' : slide.secondaryCtaText,
+    secondaryCtaLink: secondaryLegacy ? '' : slide.secondaryCtaLink,
+    tertiaryCtaText: tertiaryLegacy ? '' : slide.tertiaryCtaText,
+    tertiaryCtaLink: tertiaryLegacy ? '' : slide.tertiaryCtaLink,
+  };
+}
+
 export async function getHeroSlides(): Promise<HeroSlide[]> {
   // 1. Try Supabase app_settings (universal cloud sync — works across all devices)
   try {
@@ -3836,7 +4239,7 @@ export async function getHeroSlides(): Promise<HeroSlide[]> {
       .maybeSingle();
 
     if (!settingError && settingData?.value && Array.isArray(settingData.value) && settingData.value.length > 0) {
-      const slides = settingData.value as HeroSlide[];
+      const slides = (settingData.value as HeroSlide[]).map(sanitizeHeroSlide);
       setCache(LOCAL_STORAGE_HERO_SLIDES_KEY, slides);
       return [...slides].sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
     }
@@ -3845,15 +4248,16 @@ export async function getHeroSlides(): Promise<HeroSlide[]> {
   }
 
   // 2. Fallback to localStorage
-  const slides = getCache<HeroSlide[]>(LOCAL_STORAGE_HERO_SLIDES_KEY, DEFAULT_HERO_SLIDES);
+  const slides = getCache<HeroSlide[]>(LOCAL_STORAGE_HERO_SLIDES_KEY, DEFAULT_HERO_SLIDES).map(sanitizeHeroSlide);
   return [...slides].sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
 }
 
 export async function saveHeroSlides(slides: HeroSlide[]) {
+  const cleanSlides = slides.map(sanitizeHeroSlide);
   // 1. Persist directly to Supabase app_settings (key: 'hero_slides')
   try {
     await supabase.from('app_settings').upsert(
-      { key: 'hero_slides', value: slides, updated_at: new Date().toISOString() },
+      { key: 'hero_slides', value: cleanSlides, updated_at: new Date().toISOString() },
       { onConflict: 'key' }
     );
   } catch (err) {
@@ -3861,7 +4265,7 @@ export async function saveHeroSlides(slides: HeroSlide[]) {
   }
 
   // 2. Keep local cache updated & broadcast changes
-  setCache(LOCAL_STORAGE_HERO_SLIDES_KEY, slides);
+  setCache(LOCAL_STORAGE_HERO_SLIDES_KEY, cleanSlides);
   broadcastDataChange('hero_slides');
   return { success: true };
 }
@@ -3978,7 +4382,6 @@ export const DEFAULT_SCHOOL_LEVELS: SchoolLevelItem[] = [
 ];
 
 export async function getSchoolLevels(): Promise<SchoolLevelItem[]> {
-  const LEGACY_WING_IDS = new Set(['kindergarten', 'middle-wing', 'senior-wing']);
   // 1. Try Supabase first (source of truth — works across all devices)
   try {
     const { data, error } = await supabase

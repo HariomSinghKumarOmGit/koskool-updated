@@ -210,10 +210,6 @@ export default function BannerSectionShowcase() {
 
                 {/* Creative Gradient & Accent Frame */}
                 <div className="absolute inset-0 bg-gradient-to-t from-navy-950/90 via-navy-950/35 to-transparent sm:bg-gradient-to-r sm:from-navy-950/85 sm:via-navy-950/40 sm:to-transparent" />
-                <div className="absolute top-4 right-4 sm:top-6 sm:right-6 hidden sm:flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-[10px] font-bold uppercase tracking-widest">
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
-                  <span>KOSKOOL Official</span>
-                </div>
 
                 {/* Main Text, Sub Text & CTA */}
                 <div className="absolute inset-0 flex items-end sm:items-center p-5 sm:p-10 lg:p-14">

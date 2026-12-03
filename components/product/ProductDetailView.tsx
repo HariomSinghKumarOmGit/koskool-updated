@@ -4,13 +4,20 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Product, PRODUCTS, getProductPriceForSize } from '@/data/products';
+import {
+  Product,
+  PRODUCTS,
+  getProductPriceForSize,
+  getEffectiveProductSpecifications,
+  getEffectiveProductTradeInfo,
+  getEffectiveProductFaqs,
+} from '@/data/products';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import ProductCard from '@/components/product/ProductCard';
 import ProductReviewsSection from '@/components/product/ProductReviewsSection';
 import { getColorStyle } from '@/data/colors';
-import { getSavedColors } from '@/services/api';
+import { getSavedColors, getAllCatalogProducts } from '@/services/api';
 import {
   Star,
   Ruler,
@@ -220,69 +227,51 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
 
   const activePrice = getProductPriceForSize(product, selectedSize);
 
-  const recommendedProducts = PRODUCTS.filter(
-    (p) => p.id !== product.id && (p.gender === product.gender || p.productType === product.productType)
-  ).slice(0, 4);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>(PRODUCTS);
+  React.useEffect(() => {
+    if (isHomePage) return;
+    let isMounted = true;
+    const loadCatalog = () => {
+      getAllCatalogProducts()
+        .then((items) => {
+          if (isMounted && items && items.length > 0) {
+            setCatalogProducts(items);
+          }
+        })
+        .catch(() => {});
+    };
+    loadCatalog();
+    window.addEventListener('koskool_products_updated', loadCatalog);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('koskool_products_updated', loadCatalog);
+    };
+  }, [isHomePage]);
+
+  const recommendedProducts = React.useMemo(() => {
+    const source = catalogProducts.length > 0 ? catalogProducts : PRODUCTS;
+    return source
+      .filter((p) => p.id !== product.id && (p.gender === product.gender || p.productType === product.productType))
+      .slice(0, 4);
+  }, [catalogProducts, product.id, product.gender, product.productType]);
 
   const productSpecs = React.useMemo(() => {
-    if (product.specifications && product.specifications.length > 0) {
-      return product.specifications.filter((s) => s.label?.trim() || s.value?.trim());
+    const rows = getEffectiveProductSpecifications(product, selectedColour);
+    if (
+      product.material?.trim() &&
+      !rows.some((r) => r.label.trim().toLowerCase().includes('material'))
+    ) {
+      return [...rows, { label: 'Material Composition', value: product.material.trim() }];
     }
-    const rows: { label: string; value: string }[] = [];
-    if (product.features?.[0]) rows.push({ label: 'Feature', value: product.features[0] });
-    rows.push({
-      label: 'Product Type',
-      value: (product.productType || 'school-shoes').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-    });
-    if (product.material) rows.push({ label: 'Material', value: product.material });
-    if (product.closureType) rows.push({ label: 'Closure', value: product.closureType });
-    rows.push({ label: 'Season', value: 'Any Season' });
-    rows.push({
-      label: 'Size',
-      value: product.sizes?.length ? `Standard (${product.sizes[0]} - ${product.sizes[product.sizes.length - 1]})` : 'Standard',
-    });
-    rows.push({ label: 'Color', value: selectedColour || product.primaryColour || 'Black' });
-    rows.push({ label: 'Warranty', value: '6 Months' });
     return rows;
   }, [product, selectedColour]);
 
   const productTradeInfo = React.useMemo(() => {
-    if (product.tradeInfo && product.tradeInfo.length > 0) {
-      return product.tradeInfo.filter((t) => t.label?.trim() || t.value?.trim());
-    }
-    return [
-      { label: 'Minimum Order Quantity', value: '1 Pair (Retail) / 100+ Pairs (Institutional)' },
-      { label: 'Supply Ability', value: '1000 Pairs Per Week' },
-      { label: 'Delivery Time', value: '2 - 6 Working Days' },
-    ];
+    return getEffectiveProductTradeInfo(product);
   }, [product]);
 
   const productFaqs = React.useMemo(() => {
-    if (product.faqs && product.faqs.length > 0) {
-      return product.faqs.filter((f) => f.question?.trim() && f.answer?.trim());
-    }
-    return [
-      {
-        question: `How do I choose the right size for ${product.name}?`,
-        answer:
-          'Use the Size Chart above the size selector to measure foot length in centimeters from heel to longest toe for an accurate school uniform fit.',
-      },
-      {
-        question: 'What material and build quality does this footwear use?',
-        answer: `${product.material || 'Durable school-grade upper with anti-slip outsole'}, designed for daily school wear, comfort, and playground durability.`,
-      },
-      {
-        question: 'Is bulk or school institutional supply available?',
-        answer:
-          'Yes, KOSKOOL supplies directly from our Bawana Industrial Area, Delhi manufacturing unit for schools, dealers, and bulk uniform orders.',
-      },
-      {
-        question: 'What is the shipping and exchange/warranty policy?',
-        answer:
-          product.shippingInfo ||
-          'Orders typically dispatch quickly with 2 to 6 working days delivery, backed by our 7-day easy exchange policy and quality warranty against manufacturing defects.',
-      },
-    ];
+    return getEffectiveProductFaqs(product);
   }, [product]);
 
   return (

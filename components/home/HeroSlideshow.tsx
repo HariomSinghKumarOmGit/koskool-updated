@@ -167,13 +167,6 @@ export default function HeroSlideshow() {
               <div className="absolute inset-0 flex items-end sm:items-center pb-12 sm:pb-0">
                 <div className="max-w-7xl mx-auto w-full px-5 sm:px-8 lg:px-12">
                   <div className="max-w-xl space-y-3 sm:space-y-4">
-                    {slide.badge && (
-                      <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-[10px] sm:text-xs font-extrabold uppercase tracking-[0.18em] shadow-sm">
-                        <span className="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse" />
-                        <span>{slide.badge}</span>
-                      </div>
-                    )}
-
                     {slide.title && (
                       <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-[1.08] drop-shadow-md">
                         {slide.title}

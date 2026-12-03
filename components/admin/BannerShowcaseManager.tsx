@@ -390,10 +390,6 @@ export default function BannerShowcaseManager() {
       {/* Header Bar */}
       <div className="bg-white rounded-3xl border border-gray-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-50 border border-brand-200/60 text-brand-700 text-xs font-bold mb-2">
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Homepage Bottom Banner Showcases</span>
-          </div>
           <h2 className="text-xl sm:text-2xl font-black text-navy-950 tracking-tight">
             Bottom Banners &amp; Product Grids
           </h2>

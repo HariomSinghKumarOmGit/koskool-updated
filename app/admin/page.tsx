@@ -50,10 +50,6 @@ export default function AdminDashboardPage() {
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-navy-950 text-white p-6 sm:p-8 rounded-3xl shadow-xl relative overflow-hidden">
         <div className="relative z-10 space-y-1">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-600/30 text-brand-300 text-[11px] font-black uppercase tracking-wider border border-brand-500/40">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Live Store Connected
-          </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white">
             KOSKOOL Management Dashboard
           </h1>

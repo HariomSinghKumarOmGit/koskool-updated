@@ -680,11 +680,6 @@ export default function CategoryTemplate({
         {showBanner && (
           <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-gray-900 via-gray-800 to-gray-900 text-white p-8 sm:p-12 shadow-sm">
             <div className="relative z-10 max-w-2xl space-y-3">
-              {badge && (
-                <span className="inline-block text-[11px] font-black uppercase tracking-widest text-[#f07167] bg-white/10 backdrop-blur-md px-3 py-1 rounded-full border border-white/15">
-                  {badge}
-                </span>
-              )}
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white">
                 {title}
               </h1>

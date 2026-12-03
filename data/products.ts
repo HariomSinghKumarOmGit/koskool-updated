@@ -163,6 +163,110 @@ export function getProductPriceForSize(product: Product, size?: string): number 
   return Number(product.price) || 0;
 }
 
+export function getDefaultProductSpecifications(
+  product: Partial<Product>,
+  selectedColour?: string
+): ProductSpecItem[] {
+  const rows: ProductSpecItem[] = [];
+  if (product.features?.[0]?.trim()) {
+    rows.push({ label: 'Feature', value: product.features[0].trim() });
+  }
+  rows.push({
+    label: 'Product Type',
+    value: (product.productType || 'school-shoes')
+      .replace(/-/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase()),
+  });
+  if (product.material?.trim()) {
+    rows.push({ label: 'Material', value: product.material.trim() });
+  }
+  if (product.closureType?.trim()) {
+    rows.push({ label: 'Closure', value: product.closureType.trim() });
+  }
+  rows.push({ label: 'Season', value: 'Any Season' });
+  rows.push({
+    label: 'Size',
+    value:
+      product.sizes && product.sizes.length > 0
+        ? `Standard (${product.sizes[0]} - ${product.sizes[product.sizes.length - 1]})`
+        : 'Standard',
+  });
+  rows.push({
+    label: 'Color',
+    value: (selectedColour || product.primaryColour || 'Black').trim(),
+  });
+  rows.push({ label: 'Warranty', value: '6 Months' });
+  return rows;
+}
+
+export function getEffectiveProductSpecifications(
+  product: Partial<Product>,
+  selectedColour?: string
+): ProductSpecItem[] {
+  const custom = Array.isArray(product.specifications)
+    ? product.specifications.filter((s) => s?.label?.trim() || s?.value?.trim())
+    : [];
+  if (custom.length > 0) {
+    return custom;
+  }
+  return getDefaultProductSpecifications(product, selectedColour);
+}
+
+export function getDefaultProductTradeInfo(): ProductSpecItem[] {
+  return [
+    { label: 'Minimum Order Quantity', value: '1 Pair (Retail) / 100+ Pairs (Institutional)' },
+    { label: 'Supply Ability', value: '10,000 Pairs Per Week' },
+    { label: 'Delivery Time', value: '2 - 6 Working Days' },
+  ];
+}
+
+export function getEffectiveProductTradeInfo(product: Partial<Product>): ProductSpecItem[] {
+  const custom = Array.isArray(product.tradeInfo)
+    ? product.tradeInfo.filter((t) => t?.label?.trim() || t?.value?.trim())
+    : [];
+  if (custom.length > 0) {
+    return custom;
+  }
+  return getDefaultProductTradeInfo();
+}
+
+export function getDefaultProductFaqs(product: Partial<Product>): ProductFaqItem[] {
+  const pName = product.name?.trim() || 'this footwear';
+  const mat = product.material?.trim() || 'Durable school-grade upper with anti-slip outsole';
+  return [
+    {
+      question: `How do I choose the right size for ${pName}?`,
+      answer:
+        'Use the Size Chart above the size selector to measure foot length in centimeters from heel to longest toe for an accurate school uniform fit.',
+    },
+    {
+      question: 'What material and build quality does this footwear use?',
+      answer: `${mat}, designed for daily school wear, comfort, and playground durability.`,
+    },
+    {
+      question: 'Is bulk or school institutional supply available?',
+      answer:
+        'Yes, KOSKOOL supplies directly from our Bawana Industrial Area, Delhi manufacturing unit for schools, dealers, and bulk uniform orders.',
+    },
+    {
+      question: 'What is the shipping and exchange/warranty policy?',
+      answer:
+        product.shippingInfo?.trim() ||
+        'Orders typically dispatch quickly with 2 to 6 working days delivery, backed by our 7-day easy exchange policy and quality warranty against manufacturing defects.',
+    },
+  ];
+}
+
+export function getEffectiveProductFaqs(product: Partial<Product>): ProductFaqItem[] {
+  const custom = Array.isArray(product.faqs)
+    ? product.faqs.filter((f) => f?.question?.trim() && f?.answer?.trim())
+    : [];
+  if (custom.length > 0) {
+    return custom;
+  }
+  return getDefaultProductFaqs(product);
+}
+
 const ALL_SCHOOL_SIZES = [
   '7C', '8C', '9C', '10C',
   '11C', '12C', '13C', '1',

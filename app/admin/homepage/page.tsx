@@ -370,7 +370,7 @@ export default function AdminHomepageLayoutPage() {
           }`}
         >
           <Compass className="w-4 h-4" />
-          <span>4. School Levels &amp; Pricing</span>
+          <span>4. School Shoe Styles &amp; Pricing</span>
         </button>
 
         <button

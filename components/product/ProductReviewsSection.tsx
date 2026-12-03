@@ -493,14 +493,11 @@ export default function ProductReviewsSection({
         {isExpanded && (
           <div className="border-t border-gray-100 p-5 sm:p-8 space-y-8 bg-gray-50/40 animate-in fade-in duration-300">
             
-            {/* Header info badge */}
+            {/* Header info */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2">
-              <div className="flex items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold uppercase tracking-wider">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Real Customer Feedback</span>
-                </div>
-              </div>
+              <span className="text-xs font-bold uppercase tracking-wider text-navy-950">
+                Real Customer Feedback
+              </span>
               <span className="text-xs text-gray-500">
                 Verified buyer comments, ratings and real product pictures
               </span>

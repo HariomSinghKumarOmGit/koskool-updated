@@ -62,7 +62,18 @@ import {
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
 import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
-import { Product, ColorVariant, ProductSpecItem, ProductFaqItem } from '@/data/products';
+import {
+  Product,
+  ColorVariant,
+  ProductSpecItem,
+  ProductFaqItem,
+  getDefaultProductSpecifications,
+  getDefaultProductTradeInfo,
+  getDefaultProductFaqs,
+  getEffectiveProductSpecifications,
+  getEffectiveProductTradeInfo,
+  getEffectiveProductFaqs,
+} from '@/data/products';
 import { SavedColor, DEFAULT_SAVED_COLORS, getColorHex, getColorStyle } from '@/data/colors';
 import { uploadToStorage } from '@/lib/supabase';
 
@@ -102,6 +113,11 @@ export default function AdminProductsPage() {
   // Modal Tab & Custom Size State
   const [activeModalTab, setActiveModalTab] = useState<'basic' | 'colors' | 'reviews' | 'content' | 'sizes'>('basic');
   const [customSizeInput, setCustomSizeInput] = useState('');
+  const [specsStatus, setSpecsStatus] = useState<'saved' | 'default'>('saved');
+  const [tradeStatus, setTradeStatus] = useState<'saved' | 'default'>('saved');
+  const [faqsStatus, setFaqsStatus] = useState<'saved' | 'default'>('saved');
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Saved Colors Palette State
   const [savedColors, setSavedColors] = useState<SavedColor[]>(DEFAULT_SAVED_COLORS);
@@ -399,14 +415,18 @@ export default function AdminProductsPage() {
   // Open Add Product Modal
   const handleOpenAdd = () => {
     setActiveModalTab('basic');
-    setFormData({
+    setSaveError(null);
+    setSpecsStatus('default');
+    setTradeStatus('default');
+    setFaqsStatus('default');
+    const initialDraft = {
       name: '',
       slug: '',
       brand: 'KOSKOOL',
       price: 499,
       originalPrice: 699,
       discountPercent: 28,
-      gender: 'boys',
+      gender: 'boys' as const,
       schoolLevel: ['velcro'],
       productType: 'school-shoes',
       sizes: ['1', '2', '3', '4', '5'],
@@ -419,9 +439,6 @@ export default function AdminProductsPage() {
       reviewCount: 100,
       additionalInfo: '',
       shippingInfo: '',
-      specifications: [],
-      tradeInfo: [],
-      faqs: [],
       shippingCharge: null,
       features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
       images: ['/images/products/school-shoes-black-dlx.jpg'],
@@ -431,6 +448,12 @@ export default function AdminProductsPage() {
       inStock: true,
       isPopular: false,
       isNewArrival: false,
+    };
+    setFormData({
+      ...initialDraft,
+      specifications: getDefaultProductSpecifications(initialDraft),
+      tradeInfo: getDefaultProductTradeInfo(),
+      faqs: getDefaultProductFaqs(initialDraft),
     });
     setEditingProduct(null);
     setIsAddModalOpen(true);
@@ -439,6 +462,7 @@ export default function AdminProductsPage() {
   // Open Edit Product Modal
   const handleOpenEdit = (p: Product) => {
     setActiveModalTab('basic');
+    setSaveError(null);
     setEditingProduct(p);
 
     // Initial color variants from product or generated from colors
@@ -461,6 +485,13 @@ export default function AdminProductsPage() {
       ? Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)
       : 0);
 
+    const hasSavedSpecs = Array.isArray(p.specifications) && p.specifications.some((s) => s.label?.trim() || s.value?.trim());
+    const hasSavedTrade = Array.isArray(p.tradeInfo) && p.tradeInfo.some((t) => t.label?.trim() || t.value?.trim());
+    const hasSavedFaqs = Array.isArray(p.faqs) && p.faqs.some((f) => f.question?.trim() && f.answer?.trim());
+    setSpecsStatus(hasSavedSpecs ? 'saved' : 'default');
+    setTradeStatus(hasSavedTrade ? 'saved' : 'default');
+    setFaqsStatus(hasSavedFaqs ? 'saved' : 'default');
+
     setFormData({
       name: p.name || '',
       slug: p.slug || '',
@@ -481,9 +512,9 @@ export default function AdminProductsPage() {
       reviewCount: p.reviewCount ?? 100,
       additionalInfo: p.additionalInfo || '',
       shippingInfo: p.shippingInfo || '',
-      specifications: Array.isArray(p.specifications) ? p.specifications : [],
-      tradeInfo: Array.isArray(p.tradeInfo) ? p.tradeInfo : [],
-      faqs: Array.isArray(p.faqs) ? p.faqs : [],
+      specifications: getEffectiveProductSpecifications(p),
+      tradeInfo: getEffectiveProductTradeInfo(p),
+      faqs: getEffectiveProductFaqs(p),
       shippingCharge:
         p.shippingCharge !== undefined && p.shippingCharge !== null && Number.isFinite(Number(p.shippingCharge))
           ? Number(p.shippingCharge)
@@ -740,56 +771,42 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
   const insertDefaultSpecsTemplate = () => {
     setFormData((prev: any) => ({
       ...prev,
-      specifications: [
-        { label: 'Feature', value: 'Breathable' },
-        { label: 'Pattern', value: 'Plain' },
-        { label: 'Product Type', value: 'School shoes' },
-        { label: 'Season', value: 'Any Season' },
-        { label: 'Size', value: 'Standard' },
-        { label: 'Color', value: prev.primaryColour || 'Black' },
-        { label: 'Warranty', value: '6 Months' },
-      ],
+      specifications: getDefaultProductSpecifications(prev),
     }));
   };
 
   const insertDefaultTradeTemplate = () => {
     setFormData((prev: any) => ({
       ...prev,
-      tradeInfo: [
-        { label: 'Minimum Order Quantity', value: '1 Pair (Retail) / 300 Pairs (Bulk)' },
-        { label: 'Supply Ability', value: '1000 Pairs Per Week' },
-        { label: 'Delivery Time', value: '2 - 6 Working Days' },
-      ],
+      tradeInfo: getDefaultProductTradeInfo(),
     }));
   };
 
   const insertDefaultFaqsTemplate = () => {
-    const pName = formData.name || 'this footwear';
     setFormData((prev: any) => ({
       ...prev,
-      faqs: [
-        {
-          question: `How do I ensure ${pName} fits properly?`,
-          answer:
-            'Use the KOSKOOL Size Chart to measure foot length in cm from heel to longest toe for an ideal daily school fit.',
-        },
-        {
-          question: 'What benefits does the breathable construction provide?',
-          answer:
-            'The breathable build supports better air circulation, keeping feet comfortable across all seasons and long school hours.',
-        },
-        {
-          question: `Where can I purchase ${pName} in bulk or retail?`,
-          answer:
-            'Order directly online for retail, or contact our Bawana Industrial Area, Delhi factory dispatch for school and wholesale orders.',
-        },
-        {
-          question: 'What warranty is included?',
-          answer:
-            'Each pair comes with a 6-month warranty against manufacturing defects plus our 7-day easy size exchange.',
-        },
-      ],
+      faqs: getDefaultProductFaqs(prev),
     }));
+  };
+
+  const syncSpecRowValue = (
+    specs: ProductSpecItem[] | undefined,
+    labelName: string,
+    previousVal: string,
+    nextVal: string
+  ): ProductSpecItem[] => {
+    if (!Array.isArray(specs) || specs.length === 0) return specs || [];
+    const targetLabel = labelName.trim().toLowerCase();
+    const prevNormalized = (previousVal || '').trim().toLowerCase();
+    return specs.map((row) => {
+      if ((row.label || '').trim().toLowerCase() === targetLabel) {
+        const curNormalized = (row.value || '').trim().toLowerCase();
+        if (!curNormalized || curNormalized === prevNormalized) {
+          return { ...row, value: nextVal };
+        }
+      }
+      return row;
+    });
   };
 
   // Automatically link connected colour products reciprocally (2-way / group sync)
@@ -925,31 +942,49 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
 
     let savedId = editingProduct?.id || '';
     let savedSlug = payload.slug || editingProduct?.slug || '';
+    setSavingProduct(true);
+    setSaveError(null);
 
-    if (editingProduct) {
-      await updateProduct(editingProduct.id, payload);
-      if (formData.showOnHomepage !== homeProductIds.has(editingProduct.id)) {
-        await toggleProductHomepageShowcase(editingProduct.id);
+    try {
+      if (editingProduct) {
+        const res = await updateProduct(editingProduct.id, payload);
+        if (!res?.success) {
+          setSaveError(res?.error || 'Failed to save product changes to Supabase.');
+          return;
+        }
+        if (formData.showOnHomepage !== homeProductIds.has(editingProduct.id)) {
+          await toggleProductHomepageShowcase(editingProduct.id);
+        }
+      } else {
+        const res = await createProduct(payload);
+        if (!res?.success) {
+          setSaveError(res?.error || 'Failed to create product in Supabase.');
+          return;
+        }
+        if (res.data?.id) savedId = res.data.id;
+        if (res.data?.slug) savedSlug = res.data.slug;
+        if (formData.showOnHomepage && res.data?.id) {
+          await toggleProductHomepageShowcase(res.data.id);
+        }
       }
-    } else {
-      const res = await createProduct(payload);
-      if (res.data?.id) savedId = res.data.id;
-      if (res.data?.slug) savedSlug = res.data.slug;
-      if (formData.showOnHomepage && res.data?.id) {
-        await toggleProductHomepageShowcase(res.data.id);
+
+      let synced = 0;
+      if (savedId && savedSlug) {
+        synced = await syncReciprocalColorLinks(savedId, savedSlug, payload);
       }
+
+      setToastNotification(
+        synced > 0
+          ? `Saved to Supabase & auto-linked ${synced} connected colour product${synced > 1 ? 's' : ''}!`
+          : 'Product changes saved to Supabase & synced with live webpage!'
+      );
+      setTimeout(() => setToastNotification(null), 3500);
+
+      setIsAddModalOpen(false);
+      fetchProductsList();
+    } finally {
+      setSavingProduct(false);
     }
-
-    if (savedId && savedSlug) {
-      const synced = await syncReciprocalColorLinks(savedId, savedSlug, payload);
-      if (synced > 0) {
-        setToastNotification(`Saved & auto-linked ${synced} connected colour product${synced > 1 ? 's' : ''}!`);
-        setTimeout(() => setToastNotification(null), 3500);
-      }
-    }
-
-    setIsAddModalOpen(false);
-    fetchProductsList();
   };
 
   // Handle Delete
@@ -2642,7 +2677,14 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                     <input
                       type="text"
                       value={formData.material}
-                      onChange={(e) => setFormData({ ...formData, material: e.target.value })}
+                      onChange={(e) => {
+                        const nextMat = e.target.value;
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          material: nextMat,
+                          specifications: syncSpecRowValue(prev.specifications, 'Material', prev.material, nextMat),
+                        }));
+                      }}
                       placeholder="e.g. Scuff-resistant synthetic leather + high-grip rubber"
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-navy-950 focus:outline-none"
                     />
@@ -2652,11 +2694,22 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <label className="block text-xs font-bold text-navy-950">
-                          Product Specifications (Shown in &ldquo;View Details&rdquo;)
-                        </label>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="block text-xs font-bold text-navy-950">
+                            Product Specifications (Shown in &ldquo;View Details&rdquo;)
+                          </label>
+                          <span
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                              specsStatus === 'saved'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {specsStatus === 'saved' ? 'Synced with Supabase' : 'Webpage Defaults (Save to persist)'}
+                          </span>
+                        </div>
                         <p className="text-[10px] text-gray-500">
-                          Leave empty to auto-generate from product fields, or customize rows below.
+                          Synced with the &ldquo;View Details&rdquo; Specification table on the product page.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -2665,7 +2718,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           onClick={insertDefaultSpecsTemplate}
                           className="text-[10px] font-bold text-brand-600 hover:underline"
                         >
-                          Insert Default Specs
+                          Reset to Webpage Defaults
                         </button>
                         <button
                           type="button"
@@ -2729,11 +2782,22 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <label className="block text-xs font-bold text-navy-950">
-                          Trade Information (Shown in &ldquo;View Details&rdquo;)
-                        </label>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="block text-xs font-bold text-navy-950">
+                            Trade Information (Shown in &ldquo;View Details&rdquo;)
+                          </label>
+                          <span
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                              tradeStatus === 'saved'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {tradeStatus === 'saved' ? 'Synced with Supabase' : 'Webpage Defaults (Save to persist)'}
+                          </span>
+                        </div>
                         <p className="text-[10px] text-gray-500">
-                          MOQ, supply ability, and delivery timeline.
+                          MOQ, supply ability, and delivery timeline shown in &ldquo;View Details&rdquo;.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -2742,7 +2806,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           onClick={insertDefaultTradeTemplate}
                           className="text-[10px] font-bold text-brand-600 hover:underline"
                         >
-                          Insert Default Trade Info
+                          Reset to Webpage Defaults
                         </button>
                         <button
                           type="button"
@@ -2782,7 +2846,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                                 next[idx] = { ...next[idx], value: e.target.value };
                                 setFormData({ ...formData, tradeInfo: next });
                               }}
-                              placeholder="Value (e.g. 300 Pairs)"
+                              placeholder="Value (e.g. 1 Pair (Retail) / 100+ Pairs (Institutional))"
                               className="col-span-6 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
                             />
                             <button
@@ -2806,11 +2870,22 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <label className="block text-xs font-bold text-navy-950">
-                          Product FAQs (Shown in &ldquo;FAQs&rdquo; Accordion)
-                        </label>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <label className="block text-xs font-bold text-navy-950">
+                            Product FAQs (Shown in &ldquo;FAQs&rdquo; Accordion)
+                          </label>
+                          <span
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                              faqsStatus === 'saved'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {faqsStatus === 'saved' ? 'Synced with Supabase' : 'Webpage Defaults (Save to persist)'}
+                          </span>
+                        </div>
                         <p className="text-[10px] text-gray-500">
-                          Add Q&amp;A pairs for this product. Changes go live immediately after saving.
+                          Synced with the &ldquo;FAQs&rdquo; accordion on the product page.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -2819,7 +2894,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           onClick={insertDefaultFaqsTemplate}
                           className="text-[10px] font-bold text-brand-600 hover:underline"
                         >
-                          Insert Default FAQs
+                          Reset to Webpage Defaults
                         </button>
                         <button
                           type="button"
@@ -3142,24 +3217,38 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
               )}
 
               {/* Form Action Buttons */}
+              {saveError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{saveError}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between gap-3 pt-4 border-t border-gray-100 flex-shrink-0">
                 <span className="text-[11px] text-gray-400 hidden sm:inline">
-                  All changes sync to the storefront instantly
+                  All changes sync to Supabase &amp; storefront instantly
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={savingProduct}
                     onClick={() => setIsAddModalOpen(false)}
-                    className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 transition"
+                    className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 transition disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg transition flex items-center gap-1.5"
+                    disabled={savingProduct}
+                    className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg transition flex items-center gap-1.5 disabled:opacity-60"
                   >
                     <Save className="w-4 h-4" />
-                    <span>{editingProduct ? 'Save Product Changes' : 'Create Product'}</span>
+                    <span>
+                      {savingProduct
+                        ? 'Saving...'
+                        : editingProduct
+                        ? 'Save Product Changes'
+                        : 'Create Product'}
+                    </span>
                   </button>
                 </div>
               </div>

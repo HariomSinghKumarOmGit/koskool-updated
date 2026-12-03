@@ -24,19 +24,21 @@ export default function ProductDetailPage() {
   useEffect(() => {
     let isMounted = true;
 
-    async function loadProduct() {
+    async function loadProduct(forceRefresh = false) {
       if (!slug) {
         setProduct(null);
         setLoading(false);
         return;
       }
 
-      const staticMatch = findStaticProduct(slug);
-      setProduct(staticMatch);
-      setLoading(!staticMatch);
+      if (!forceRefresh) {
+        const staticMatch = findStaticProduct(slug);
+        setProduct(staticMatch);
+        setLoading(!staticMatch);
+      }
 
       try {
-        const liveProduct = await getProductBySlugOrId(slug);
+        const liveProduct = await getProductBySlugOrId(slug, { forceRefresh });
         if (isMounted && liveProduct) {
           setProduct(liveProduct);
         }
@@ -49,8 +51,19 @@ export default function ProductDetailPage() {
 
     loadProduct();
 
+    const handleRefresh = () => {
+      loadProduct(true);
+    };
+
+    window.addEventListener('koskool_products_updated', handleRefresh);
+    window.addEventListener('koskool_data_updated', handleRefresh);
+    window.addEventListener('storage', handleRefresh);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('koskool_products_updated', handleRefresh);
+      window.removeEventListener('koskool_data_updated', handleRefresh);
+      window.removeEventListener('storage', handleRefresh);
     };
   }, [slug]);
 

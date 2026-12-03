@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
@@ -27,6 +27,9 @@ export default function Navbar() {
   const [activeMega, setActiveMega] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [hideOnMobileScroll, setHideOnMobileScroll] = useState(false);
+  const lastScrollYRef = useRef(0);
+  const isHiddenRef = useRef(false);
 
   useEffect(() => {
     const handleOpenMenu = () => setIsMobileMenuOpen(true);
@@ -41,11 +44,72 @@ export default function Navbar() {
     };
   }, []);
 
+  useEffect(() => {
+    setHideOnMobileScroll(false);
+    isHiddenRef.current = false;
+    lastScrollYRef.current = typeof window !== 'undefined' ? Math.max(0, window.scrollY) : 0;
+  }, [pathname]);
+
+  useEffect(() => {
+    let ticking = false;
+    lastScrollYRef.current = Math.max(0, window.scrollY);
+
+    const updateVisibility = () => {
+      ticking = false;
+      const currentY = Math.max(0, window.scrollY);
+      const lastY = lastScrollYRef.current;
+
+      if (currentY <= 48) {
+        if (isHiddenRef.current) {
+          isHiddenRef.current = false;
+          setHideOnMobileScroll(false);
+        }
+        lastScrollYRef.current = currentY;
+        return;
+      }
+
+      if (currentY > lastY) {
+        if (isHiddenRef.current) {
+          lastScrollYRef.current = currentY;
+        } else if (currentY > 80 && currentY - lastY >= 8) {
+          isHiddenRef.current = true;
+          setHideOnMobileScroll(true);
+          lastScrollYRef.current = currentY;
+        }
+      } else if (currentY < lastY) {
+        if (!isHiddenRef.current) {
+          lastScrollYRef.current = currentY;
+        } else if (lastY - currentY >= 8) {
+          isHiddenRef.current = false;
+          setHideOnMobileScroll(false);
+          lastScrollYRef.current = currentY;
+        }
+      }
+    };
+
+    const handleScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        window.requestAnimationFrame(updateVisibility);
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  const shouldHideMobileHeader =
+    hideOnMobileScroll && !isMobileMenuOpen && !isSearchOpen;
+
   return (
     <>
       {/* Main Sticky Header */}
       <header
-        className="sticky top-0 z-40 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-white/40 shadow-xs w-full max-w-full transition-colors duration-200"
+        className={`sticky top-0 z-40 bg-white/75 backdrop-blur-xl backdrop-saturate-150 border-b border-white/40 shadow-xs w-full max-w-full transition-[transform,background-color,border-color] duration-300 ease-out ${
+          shouldHideMobileHeader
+            ? '-translate-y-full pointer-events-none md:translate-y-0 md:pointer-events-auto'
+            : 'translate-y-0'
+        }`}
         onMouseLeave={() => setActiveMega(null)}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -160,6 +224,33 @@ export default function Navbar() {
                   </div>
                 );
               })}
+
+              {/* WhatsApp Direct Link adjacent to Contact Us */}
+              <a
+                href="https://wa.me/918130458265?text=Hello%20KOSKOOL%2C%20I%20would%20like%20to%20inquire%20about%20school%20shoes."
+                target="_blank"
+                rel="noopener noreferrer"
+                onMouseEnter={() => setActiveMega(null)}
+                className="inline-flex items-center justify-center p-2 rounded-full text-[#25D366] hover:bg-emerald-50 hover:scale-110 active:scale-95 transition duration-150"
+                aria-label="Chat on WhatsApp"
+                title="Chat on WhatsApp (+91 8130458265)"
+              >
+                <svg
+                  className="w-6 h-6"
+                  viewBox="0 0 32 32"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  aria-hidden="true"
+                >
+                  <circle cx="16" cy="16" r="15" fill="#25D366" />
+                  <path
+                    fillRule="evenodd"
+                    clipRule="evenodd"
+                    d="M16.004 7.5C11.314 7.5 7.5 11.31 7.5 15.996C7.5 17.656 7.982 19.205 8.814 20.512L7.75 24.395L11.734 23.35C12.996 24.038 14.451 24.492 16.004 24.492C20.694 24.492 24.5 20.682 24.5 15.996C24.5 11.31 20.694 7.5 16.004 7.5ZM20.996 19.486C20.788 20.071 19.79 20.604 19.308 20.676C18.876 20.74 18.33 20.768 17.73 20.577C17.365 20.461 16.897 20.306 16.302 20.049C13.792 18.966 12.153 16.439 12.027 16.271C11.902 16.104 11.006 14.914 11.006 13.682C11.006 12.45 11.651 11.845 11.88 11.594C12.109 11.344 12.379 11.281 12.546 11.281C12.712 11.281 12.879 11.283 13.025 11.29C13.178 11.298 13.384 11.232 13.587 11.721C13.795 12.223 14.294 13.455 14.356 13.581C14.419 13.706 14.46 13.852 14.377 14.019C14.294 14.186 14.252 14.291 14.127 14.437C14.002 14.583 13.865 14.763 13.752 14.875C13.627 15 13.497 15.136 13.642 15.387C13.788 15.637 14.291 16.458 15.036 17.122C15.994 17.976 16.801 18.241 17.051 18.366C17.301 18.491 17.446 18.47 17.592 18.303C17.738 18.136 18.217 17.572 18.383 17.322C18.55 17.071 18.716 17.113 18.945 17.196C19.174 17.28 20.402 17.885 20.652 18.01C20.902 18.135 21.069 18.198 21.131 18.302C21.193 18.406 21.193 18.907 20.996 19.486Z"
+                    fill="white"
+                  />
+                </svg>
+              </a>
             </nav>
 
             {/* Right Action Icons (Search, Account, Cart) */}

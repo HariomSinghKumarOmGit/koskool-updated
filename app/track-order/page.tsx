@@ -194,10 +194,6 @@ function TrackOrderContent() {
     <div className="bg-gray-50 min-h-screen py-12">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-100 text-brand-700 text-xs font-bold uppercase tracking-wider mb-1">
-            <Truck className="w-3.5 h-3.5" />
-            <span>Factory Dispatch Tracking</span>
-          </div>
           <h1 className="text-2xl sm:text-4xl font-black text-navy-950">Track Your KOSKOOL Order</h1>
           <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto">
             Enter your order reference ID (e.g. KS-849201) to view real-time factory dispatch updates from our Bawana plant.

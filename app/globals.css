@@ -39,6 +39,27 @@ body {
   animation-play-state: paused;
 }
 
+/* Top announcement ribbon marquee (right to left, GPU-composited) */
+@keyframes topRibbonMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-top-ribbon {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: topRibbonMarquee 54s linear infinite;
+}
+
+.animate-top-ribbon:hover {
+  animation-play-state: paused;
+}
+
 /* Secondary image hover zoom and swap */
 .product-card-img-container .img-hover {
   opacity: 0;
@@ -78,6 +99,7 @@ html, body {
   width: 100%;
   max-width: 100%;
   overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
   -webkit-overflow-scrolling: touch;
 }

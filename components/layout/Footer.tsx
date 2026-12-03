@@ -121,17 +121,17 @@ export default function Footer() {
             <ul className="space-y-2 text-xs">
               <li>
                 <Link href="/collections/school-shoes" className="hover:text-white transition">
-                  School Shoes
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/laces" className="hover:text-white transition">
-                  Laces
+                  School Uniform Shoes
                 </Link>
               </li>
               <li>
                 <Link href="/collections/velcro" className="hover:text-white transition">
-                  Velcro
+                  Gola Velcro
+                </Link>
+              </li>
+              <li>
+                <Link href="/collections/laces" className="hover:text-white transition">
+                  Gola Laces
                 </Link>
               </li>
               <li>

@@ -19,8 +19,9 @@ export interface NavItem {
 }
 
 export const SCHOOL_SHOE_CATEGORIES = [
-  { id: 'laces', title: 'Laces', href: '/collections/laces', badge: 'Lace-Up' },
-  { id: 'velcro', title: 'Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
+  { id: 'school-uniform-shoes', title: 'School Uniform Shoes', href: '/collections/school-shoes', badge: 'Uniform' },
+  { id: 'velcro', title: 'Gola Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
+  { id: 'laces', title: 'Gola Laces', href: '/collections/laces', badge: 'Lace-Up' },
   { id: 'knitting', title: 'Knitting', href: '/collections/knitting', badge: 'Breathable' },
 ];
 
@@ -49,19 +50,19 @@ export const MAIN_NAVIGATION: NavItem[] = [
     columns: [
       {
         heading: 'School Shoes',
-        href: '/collections/school-shoes',
-        items: [
-          { title: 'Laces', href: '/collections/laces', badge: 'Lace-Up' },
-          { title: 'Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
-          { title: 'Knitting', href: '/collections/knitting', badge: 'Breathable' },
-        ],
+        href: '/collections/all',
+        items: SCHOOL_SHOE_CATEGORIES.map((cat) => ({
+          title: cat.title,
+          href: '/collections/all',
+          badge: cat.badge,
+        })),
       },
       {
         heading: 'Customised (Particular Schools)',
-        href: '/collections/customised',
+        href: '/collections/all',
         items: CUSTOMISED_SCHOOLS.map((school) => ({
           title: school.title,
-          href: school.href,
+          href: '/collections/all',
         })),
       },
     ],

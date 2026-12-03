@@ -17,13 +17,13 @@ export default function FeaturedProductShowcase() {
 
   useEffect(() => {
     let isMounted = true;
-    async function loadSpotlight() {
+    async function loadSpotlight(forceRefresh = false) {
       try {
         const cfg = await getFeaturedSpotlightConfig();
         if (isMounted && cfg) {
           setConfig(cfg);
           if (cfg.productSlug) {
-            const found = await getProductById(cfg.productSlug);
+            const found = await getProductById(cfg.productSlug, { forceRefresh });
             if (isMounted && found) {
               setProduct(found);
               return;
@@ -56,7 +56,7 @@ export default function FeaturedProductShowcase() {
     loadSpotlight();
 
     const handleUpdate = () => {
-      loadSpotlight();
+      loadSpotlight(true);
     };
 
     window.addEventListener('koskool_homepage_config_updated', handleUpdate);
