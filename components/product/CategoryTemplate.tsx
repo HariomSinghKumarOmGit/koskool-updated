@@ -205,7 +205,7 @@ export default function CategoryTemplate({
         });
     } else {
       const standard: { id: string; label: string; order: number }[] = [
-        { id: 'school-shoes', label: 'School Uniform Shoes', order: 1 },
+        { id: 'school-shoes', label: 'School Shoes', order: 1 },
         { id: 'sports-shoes', label: 'PT & Sports Shoes', order: 2 },
         { id: 'fabric-shoes', label: 'Fabric & Canvas Shoes', order: 3 },
         { id: 'bags', label: 'School Backpacks', order: 4 },
@@ -295,7 +295,7 @@ export default function CategoryTemplate({
       const dynamicName = catNameMap.get(p.productType);
       if (dynamicName) {
         counts[dynamicName] = (counts[dynamicName] || 0) + 1;
-      } else if (p.productType === 'school-shoes') counts['School Uniform Shoes'] = (counts['School Uniform Shoes'] || 0) + 1;
+      } else if (p.productType === 'school-shoes') counts['School Shoes'] = (counts['School Shoes'] || 0) + 1;
       else if (p.productType === 'sports-shoes') counts['PT & Sports Shoes'] = (counts['PT & Sports Shoes'] || 0) + 1;
       else if (p.productType === 'fabric-shoes') counts['Fabric & Canvas Shoes'] = (counts['Fabric & Canvas Shoes'] || 0) + 1;
       else if (p.productType === 'bags') counts['School Backpacks'] = (counts['School Backpacks'] || 0) + 1;
@@ -529,7 +529,7 @@ export default function CategoryTemplate({
             (matchedCategory && matchedCategory.name.toLowerCase() === activeSubcategory.toLowerCase()) ||
             p.productType.toLowerCase() === activeSubcategory.toLowerCase() ||
             (p.subcategory && p.subcategory.toLowerCase() === activeSubcategory.toLowerCase()) ||
-            (activeSubcategory === 'School Uniform Shoes' && p.productType === 'school-shoes') ||
+            (activeSubcategory === 'School Shoes' && p.productType === 'school-shoes') ||
             (activeSubcategory === 'PT & Sports Shoes' && p.productType === 'sports-shoes') ||
             (activeSubcategory === 'Fabric & Canvas Shoes' && p.productType === 'fabric-shoes') ||
             (activeSubcategory === 'School Backpacks' && p.productType === 'bags') ||

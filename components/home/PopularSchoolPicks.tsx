@@ -51,7 +51,7 @@ export default function PopularSchoolPicks() {
           .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
           .map((c) => ({ id: c.slug, label: c.name }))
       : [
-          { id: 'school-shoes', label: 'School Uniform Shoes' },
+          { id: 'school-shoes', label: 'School Shoes' },
           { id: 'sports-shoes', label: 'PT & Sports Shoes' },
           { id: 'fabric-shoes', label: 'Fabric & Canvas Shoes' },
         ]),

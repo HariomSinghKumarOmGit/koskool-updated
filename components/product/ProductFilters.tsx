@@ -130,7 +130,7 @@ export default function ProductFilters({
           <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">Footwear Type</h4>
           <div className="space-y-1.5">
             {[
-              { id: 'school-shoes', label: 'School Uniform Shoes' },
+              { id: 'school-shoes', label: 'School Shoes' },
               { id: 'sports-shoes', label: 'Sports & PT Shoes' },
               { id: 'fabric-shoes', label: 'Canvas & Fabric Shoes' },
             ].map((item) => (

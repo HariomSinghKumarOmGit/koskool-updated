@@ -258,7 +258,7 @@ function setCache(key: string, val: any) {
 
 // Default Categories
 const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'cat-1', slug: 'school-shoes', name: 'School Uniform Shoes', description: 'Mandatory assembly & uniform compliant formal shoes', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 1, is_active: true, show_on_homepage: true, starting_price: '₹499', badge: 'Morning Assembly' },
+  { id: 'cat-1', slug: 'school-shoes', name: 'School Shoes', description: 'Mandatory assembly & uniform compliant formal shoes', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 1, is_active: true, show_on_homepage: true, starting_price: '₹499', badge: 'Morning Assembly' },
   { id: 'cat-2', slug: 'sports-shoes', name: 'PT & Sports Shoes', description: 'Non-marking white sneakers for PT drill & playground', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 2, is_active: true, show_on_homepage: true, starting_price: '₹549', badge: 'PT & Drill' },
   { id: 'cat-3', slug: 'fabric-shoes', name: 'Fabric & Canvas Shoes', description: 'Breathable canvas shoes for daily routine', image_url: '/images/products/school-shoes-black-dlx.jpg', display_order: 3, is_active: true, show_on_homepage: true, starting_price: '₹399', badge: 'Summer Light' },
 ];

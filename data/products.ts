@@ -283,7 +283,7 @@ export function getCollectionTitle(slug: string): { title: string; subtitle: str
   const map: Record<string, { title: string; subtitle: string; category: string }> = {
     'boys': { title: "Boys' School Footwear", subtitle: 'Built tough for everyday school wear, drill, and playground sport.', category: 'Boys' },
     'girls': { title: "Girls' School Footwear", subtitle: 'Uniform compliance and lasting foot support.', category: 'Girls' },
-    'school-shoes': { title: 'School Uniform Shoes', subtitle: 'CBSE and ICSE uniform compliant black and white shoes for all grades.', category: 'Footwear' },
+    'school-shoes': { title: 'School Shoes', subtitle: 'CBSE and ICSE uniform compliant black and white shoes for all grades.', category: 'Footwear' },
     'sports-shoes': { title: 'School Sports & PT Shoes', subtitle: 'High-cushion, non-marking athletic shoes for physical education.', category: 'Footwear' },
     'fabric-shoes': { title: 'School Canvas & Socks Shoes', subtitle: 'Breathable, comfortable shoes for daily school wear.', category: 'Footwear' },
     'kindergarten': { title: 'Kindergarten Footwear', subtitle: 'Comfortable shoes for nursery and KG students.', category: 'School Wing' },
