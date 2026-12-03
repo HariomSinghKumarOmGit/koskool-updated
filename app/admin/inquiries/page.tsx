@@ -22,6 +22,7 @@ import {
   deleteInquiry,
   CustomerInquiry,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 
 export default function AdminInquiriesPage() {
   const [inquiries, setInquiries] = useState<CustomerInquiry[]>([]);
@@ -49,6 +50,17 @@ export default function AdminInquiriesPage() {
   useEffect(() => {
     fetchInquiriesList();
   }, [statusFilter]);
+
+  useEffect(() => {
+    const onDataUpdate = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail?.topic || detail.topic === 'inquiries') {
+        fetchInquiriesList();
+      }
+    };
+    window.addEventListener('koskool_data_updated', onDataUpdate);
+    return () => window.removeEventListener('koskool_data_updated', onDataUpdate);
+  }, []);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -107,13 +119,14 @@ export default function AdminInquiriesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-gray-500 bg-white px-3 py-1.5 rounded-xl border border-gray-200">
             Total Messages: {inquiries.length}
           </span>
           <span className="text-xs font-bold text-brand-700 bg-brand-50 px-3 py-1.5 rounded-xl border border-brand-200">
             Unread: {inquiries.filter((i) => !i.is_read).length}
           </span>
+          <AdminRefreshButton />
         </div>
       </div>
 
@@ -138,6 +151,9 @@ export default function AdminInquiriesPage() {
             className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-navy-950 focus:outline-none"
           >
             <option value="all">All Inquiry Types</option>
+            <option value="Get Quotation">Get Quotation</option>
+            <option value="Get Price List">Get Price List</option>
+            <option value="Discuss Requirement">Discuss Requirement</option>
             <option value="Bulk Quotation">Bulk Quotation</option>
             <option value="Size Exchange">Size Exchange</option>
             <option value="General">General Inquiries</option>
@@ -207,7 +223,14 @@ export default function AdminInquiriesPage() {
 
                     <td className="py-3.5 px-4">
                       <span className="font-bold text-navy-950 block">{inq.customer_name}</span>
-                      <span className="text-[11px] text-gray-400 block font-mono">{inq.email}</span>
+                      {inq.phone && (
+                        <span className="text-[11px] text-emerald-700 block font-mono font-bold">
+                          {inq.phone}
+                        </span>
+                      )}
+                      {inq.email && (
+                        <span className="text-[11px] text-gray-400 block font-mono">{inq.email}</span>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-4">
@@ -308,16 +331,18 @@ export default function AdminInquiriesPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-4 text-gray-600">
-                <div className="flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5 text-brand-600" />
-                  <a href={`mailto:${selectedInquiry.email}`} className="hover:underline">
-                    {selectedInquiry.email}
-                  </a>
-                </div>
+                {selectedInquiry.email && (
+                  <div className="flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-brand-600" />
+                    <a href={`mailto:${selectedInquiry.email}`} className="hover:underline">
+                      {selectedInquiry.email}
+                    </a>
+                  </div>
+                )}
                 {selectedInquiry.phone && (
                   <div className="flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 text-brand-600" />
-                    <a href={`tel:${selectedInquiry.phone}`} className="hover:underline font-mono">
+                    <a href={`tel:${selectedInquiry.phone}`} className="hover:underline font-mono font-bold">
                       {selectedInquiry.phone}
                     </a>
                   </div>

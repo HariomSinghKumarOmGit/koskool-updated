@@ -3149,46 +3149,121 @@ export async function updateOrderStatus(
 // ==========================================
 // 6. CUSTOMER INQUIRIES & QUOTATIONS API
 // ==========================================
-export async function getInquiries(params?: { status?: string; search?: string }): Promise<CustomerInquiry[]> {
+const APP_SETTINGS_INQUIRIES_KEY = 'customer_inquiries';
+
+function generateInquiryUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function isMissingInquiriesTableError(error: any): boolean {
+  if (!error) return false;
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
+}
+
+async function getInquiriesFromAppSettings(): Promise<CustomerInquiry[] | null> {
   try {
-    let query = supabase.from('inquiries').select('*').order('created_at', { ascending: false });
-
-    if (params?.status && params.status !== 'all') {
-      query = query.eq('status', params.status);
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', APP_SETTINGS_INQUIRIES_KEY)
+      .maybeSingle();
+    if (!error && data && Array.isArray(data.value)) {
+      return data.value as CustomerInquiry[];
     }
-    if (params?.search && params.search.trim()) {
-      query = query.or(`customer_name.ilike.%${params.search}%,subject.ilike.%${params.search}%`);
+    if (!error && !data) {
+      return [];
     }
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
-    const { data, error } = await query;
-    if (!error && data && data.length > 0) {
-      return data;
+async function saveInquiriesToAppSettings(list: CustomerInquiry[]): Promise<boolean> {
+  try {
+    const { error } = await supabase.from('app_settings').upsert(
+      {
+        key: APP_SETTINGS_INQUIRIES_KEY,
+        value: list,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'key' }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+function filterInquiriesList(
+  list: CustomerInquiry[],
+  params?: { status?: string; search?: string }
+): CustomerInquiry[] {
+  let filtered = [...list];
+  if (params?.status && params.status !== 'all') {
+    filtered = filtered.filter((i) => i.status === params.status);
+  }
+  if (params?.search && params.search.trim()) {
+    const term = params.search.toLowerCase().trim();
+    filtered = filtered.filter(
+      (i) =>
+        (i.customer_name && i.customer_name.toLowerCase().includes(term)) ||
+        (i.email && i.email.toLowerCase().includes(term)) ||
+        (i.phone && i.phone.toLowerCase().includes(term)) ||
+        (i.subject && i.subject.toLowerCase().includes(term)) ||
+        (i.inquiry_type && i.inquiry_type.toLowerCase().includes(term)) ||
+        (i.message && i.message.toLowerCase().includes(term))
+    );
+  }
+  return filtered.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
+
+export async function getInquiries(params?: { status?: string; search?: string }): Promise<CustomerInquiry[]> {
+  let dbList: CustomerInquiry[] | null = null;
+
+  try {
+    const { data, error } = await supabase
+      .from('inquiries')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      dbList = data as CustomerInquiry[];
+    } else if (isMissingInquiriesTableError(error)) {
+      dbList = await getInquiriesFromAppSettings();
     }
   } catch {
     // ignore
   }
 
-  let cached = getCache<CustomerInquiry[]>(LOCAL_STORAGE_INQUIRIES_KEY, DEFAULT_INQUIRIES);
-  if (params?.status && params.status !== 'all') {
-    cached = cached.filter((i) => i.status === params.status);
-  }
-  if (params?.search && params.search.trim()) {
-    const term = params.search.toLowerCase();
-    cached = cached.filter(
-      (i) =>
-        i.customer_name.toLowerCase().includes(term) ||
-        (i.subject && i.subject.toLowerCase().includes(term)) ||
-        i.message.toLowerCase().includes(term)
-    );
+  if (dbList !== null) {
+    setCache(LOCAL_STORAGE_INQUIRIES_KEY, dbList);
+    return filterInquiriesList(dbList, params);
   }
 
-  return cached;
+  const cached = getCache<CustomerInquiry[]>(LOCAL_STORAGE_INQUIRIES_KEY, DEFAULT_INQUIRIES);
+  return filterInquiriesList(cached, params);
 }
 
 export async function createInquiry(payload: Partial<CustomerInquiry>) {
   const newInq: CustomerInquiry = {
-    id: `inq-${Date.now()}`,
-    customer_name: payload.customer_name || 'Guest User',
+    id: generateInquiryUuid(),
+    customer_name: payload.customer_name || 'Website Visitor',
     email: payload.email || '',
     phone: payload.phone,
     inquiry_type: payload.inquiry_type || 'General',
@@ -3200,22 +3275,48 @@ export async function createInquiry(payload: Partial<CustomerInquiry>) {
     created_at: new Date().toISOString(),
   };
 
+  let syncedToDb = false;
+
   try {
-    await supabase.from('inquiries').insert([newInq]);
-  } catch {
-    // ignore
+    const { data, error } = await supabase
+      .from('inquiries')
+      .insert([newInq])
+      .select()
+      .single();
+
+    if (!error && data) {
+      syncedToDb = true;
+      Object.assign(newInq, data);
+    } else if (isMissingInquiriesTableError(error)) {
+      const existing = (await getInquiriesFromAppSettings()) ?? [];
+      const next = [newInq, ...existing.filter((item) => item.id !== newInq.id)];
+      syncedToDb = await saveInquiriesToAppSettings(next);
+    } else if (error) {
+      console.warn('Supabase inquiries insert error:', error.message);
+    }
+  } catch (err) {
+    console.warn('Supabase inquiries insert exception:', err);
   }
 
   const cached = getCache<CustomerInquiry[]>(LOCAL_STORAGE_INQUIRIES_KEY, DEFAULT_INQUIRIES);
-  cached.unshift(newInq);
-  setCache(LOCAL_STORAGE_INQUIRIES_KEY, cached);
+  const nextCached = [newInq, ...cached.filter((item) => item.id !== newInq.id)];
+  setCache(LOCAL_STORAGE_INQUIRIES_KEY, nextCached);
+  broadcastDataChange('inquiries');
 
-  return { success: true, data: newInq };
+  return { success: true, syncedToDb, data: newInq };
 }
 
 export async function updateInquiry(id: string, updates: Partial<CustomerInquiry>) {
+  let handledByDb = false;
   try {
-    await supabase.from('inquiries').update(updates).eq('id', id);
+    const { error } = await supabase.from('inquiries').update(updates).eq('id', id);
+    if (!error) {
+      handledByDb = true;
+    } else if (isMissingInquiriesTableError(error)) {
+      const existing = (await getInquiriesFromAppSettings()) ?? [];
+      const next = existing.map((i) => (i.id === id ? { ...i, ...updates } : i));
+      handledByDb = await saveInquiriesToAppSettings(next);
+    }
   } catch {
     // ignore
   }
@@ -3226,13 +3327,22 @@ export async function updateInquiry(id: string, updates: Partial<CustomerInquiry
     cached[idx] = { ...cached[idx], ...updates };
     setCache(LOCAL_STORAGE_INQUIRIES_KEY, cached);
   }
+  broadcastDataChange('inquiries');
 
-  return { success: true };
+  return { success: true, syncedToDb: handledByDb };
 }
 
 export async function deleteInquiry(id: string) {
+  let handledByDb = false;
   try {
-    await supabase.from('inquiries').delete().eq('id', id);
+    const { error } = await supabase.from('inquiries').delete().eq('id', id);
+    if (!error) {
+      handledByDb = true;
+    } else if (isMissingInquiriesTableError(error)) {
+      const existing = (await getInquiriesFromAppSettings()) ?? [];
+      const next = existing.filter((i) => i.id !== id);
+      handledByDb = await saveInquiriesToAppSettings(next);
+    }
   } catch {
     // ignore
   }
@@ -3240,8 +3350,9 @@ export async function deleteInquiry(id: string) {
   const cached = getCache<CustomerInquiry[]>(LOCAL_STORAGE_INQUIRIES_KEY, DEFAULT_INQUIRIES);
   const filtered = cached.filter((i) => i.id !== id);
   setCache(LOCAL_STORAGE_INQUIRIES_KEY, filtered);
+  broadcastDataChange('inquiries');
 
-  return { success: true };
+  return { success: true, syncedToDb: handledByDb };
 }
 
 // ==========================================

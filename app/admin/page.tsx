@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { getDashboardMetrics, Order } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { Product } from '@/data/products';
 
 export default function AdminDashboardPage() {
@@ -51,7 +52,7 @@ export default function AdminDashboardPage() {
         <div className="relative z-10 space-y-1">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-600/30 text-brand-300 text-[11px] font-black uppercase tracking-wider border border-brand-500/40">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Live Supabase Connected
+            Live Store Connected
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-white">
             KOSKOOL Management Dashboard
@@ -62,14 +63,7 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="flex items-center gap-3 relative z-10">
-          <button
-            onClick={loadData}
-            disabled={loading}
-            className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-4 py-3 rounded-2xl border border-white/10 transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
+          <AdminRefreshButton variant="dark" />
           <Link
             href="/admin/products"
             className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold px-5 py-3 rounded-2xl shadow-lg transition"
@@ -100,7 +94,7 @@ export default function AdminDashboardPage() {
           <div className="text-2xl sm:text-3xl font-black text-navy-950">
             {loading ? '...' : metrics?.totalProducts || 0}
           </div>
-          <p className="text-[11px] text-gray-500">Live in catalogue &amp; Supabase</p>
+          <p className="text-[11px] text-gray-500">Live in store catalogue</p>
         </Link>
 
         {/* Categories */}

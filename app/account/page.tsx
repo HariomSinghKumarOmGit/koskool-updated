@@ -492,7 +492,7 @@ function AccountContent() {
                   isVerified ? (
                     <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Email Verified (Supabase Cloud)</span>
+                      <span>Email Verified</span>
                     </span>
                   ) : (
                     <span className="text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
@@ -562,7 +562,7 @@ function AccountContent() {
               <div>
                 <strong className="block text-sm text-navy-950">Local Storage Active (Guest Mode)</strong>
                 <span>
-                  All your personal details, delivery addresses, and orders placed on this device are saved safely in your local browser storage. You can sign in anytime to sync to Supabase across all your devices.
+                  All your personal details, delivery addresses, and orders placed on this device are saved safely. You can sign in anytime to access your account across all your devices.
                 </span>
               </div>
             </div>
@@ -1184,7 +1184,7 @@ function AccountContent() {
                   <div className="border-b border-gray-100 pb-3">
                     <h2 className="text-base font-black text-navy-950">Personal Profile Information</h2>
                     <p className="text-xs text-gray-500">
-                      Manage your contact identity saved against your Supabase customer ID.
+                      Manage your contact details saved to your KOSKOOL account.
                     </p>
                   </div>
 
@@ -1249,7 +1249,7 @@ function AccountContent() {
                       />
                       <span className="text-[11px] text-gray-400 mt-1 block">
                         {user
-                          ? 'Email address is locked to your Supabase Auth user record.'
+                          ? 'Email address is linked to your verified account.'
                           : 'Saved locally on this device for your receipts and order updates.'}
                       </span>
                     </div>
@@ -1287,9 +1287,9 @@ function AccountContent() {
                 {!user && (
                   <div className="bg-gradient-to-br from-indigo-50 to-blue-50 rounded-3xl p-6 border border-blue-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <h3 className="text-sm font-black text-navy-950">Want your data synced to Supabase Cloud?</h3>
+                      <h3 className="text-sm font-black text-navy-950">Save your data across all devices</h3>
                       <p className="text-xs text-gray-600">
-                        Sign in or register an account. All your locally saved addresses and orders will automatically sync to your Supabase cloud profile.
+                        Sign in or register an account. All your saved addresses and orders will automatically sync to your profile across devices.
                       </p>
                     </div>
                     <button
@@ -1308,7 +1308,7 @@ function AccountContent() {
                     <div className="border-b border-gray-100 pb-3">
                       <h2 className="text-base font-black text-navy-950">Change Password</h2>
                       <p className="text-xs text-gray-500">
-                        Update your Supabase authentication password to secure your account.
+                        Update your password to secure your account.
                       </p>
                     </div>
 

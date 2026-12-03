@@ -22,11 +22,11 @@ import {
   ShippingSettings,
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 
 export default function AdminSettingsPage() {
   const [supabaseConnected, setSupabaseConnected] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
-  const [copiedSql, setCopiedSql] = useState(false);
 
   // Global Shipping Settings
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
@@ -77,22 +77,17 @@ export default function AdminSettingsPage() {
     setTimeout(() => setShippingSaved(false), 2500);
   };
 
-  const handleCopySql = () => {
-    navigator.clipboard.writeText(`-- KOSKOOL Supabase SQL Schema
--- Run in Supabase Dashboard -> SQL Editor
--- File located at: supabase/schema.sql in project repository`);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2500);
-  };
-
   return (
     <div className="space-y-6">
       {/* Page Title */}
-      <div>
-        <h1 className="text-2xl font-black text-navy-950">System Settings &amp; Architecture</h1>
-        <p className="text-xs text-gray-500">
-          Manufacturing facility metadata, Supabase credentials, storage buckets, and database sync.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-navy-950">Store Settings &amp; Operations</h1>
+          <p className="text-xs text-gray-500">
+            Shipping rules, manufacturing facility details, and live store status.
+          </p>
+        </div>
+        <AdminRefreshButton className="self-start sm:self-auto" />
       </div>
 
       {/* Global Shipping Charges & Default Rules */}
@@ -363,20 +358,20 @@ export default function AdminSettingsPage() {
           </div>
         </div>
 
-        {/* Supabase Connection & Storage Status */}
+        {/* Store Operations & Connection Status */}
         <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 pb-3">
             <div className="flex items-center gap-2">
-              <Database className="w-5 h-5 text-blue-600" />
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
               <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                Supabase Backend Engine
+                Live Store Status
               </h2>
             </div>
             <button
               onClick={checkConnection}
               disabled={checking}
               className="p-1.5 text-gray-400 hover:text-navy-950 rounded-lg hover:bg-gray-100 transition"
-              title="Re-check Connection"
+              title="Re-check Store Status"
             >
               <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
             </button>
@@ -385,8 +380,8 @@ export default function AdminSettingsPage() {
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-gray-50 border border-gray-100">
               <div className="space-y-0.5">
-                <span className="font-bold text-navy-950 block">Project Reference</span>
-                <span className="font-mono text-[11px] text-gray-500">srndqucwzvtfsjyagheg</span>
+                <span className="font-bold text-navy-950 block">Catalog &amp; Orders Sync</span>
+                <span className="text-[11px] text-gray-500">Real-time storefront &amp; dispatch updates</span>
               </div>
               <span
                 className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
@@ -395,95 +390,26 @@ export default function AdminSettingsPage() {
                     : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                {supabaseConnected ? 'Online & Connected' : 'Checking / Connecting'}
+                {supabaseConnected ? 'Online & Active' : 'Checking...'}
               </span>
             </div>
 
-            <div>
-              <span className="font-bold text-gray-500 uppercase text-[10px] block">
-                API Endpoint URL
-              </span>
-              <code className="block bg-gray-100 p-2 rounded-xl font-mono text-[11px] text-navy-950 overflow-x-auto">
-                https://srndqucwzvtfsjyagheg.supabase.co
-              </code>
-            </div>
-
-            <div className="space-y-2">
-              <span className="font-bold text-gray-500 uppercase text-[10px] block">
-                Supabase Storage Buckets
-              </span>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <HardDrive className="w-4 h-4 text-brand-600" />
-                    <span className="font-bold text-navy-950">product-images</span>
-                  </div>
-                  <span className="text-[10px] text-emerald-600 font-bold">Public</span>
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-brand-600" />
+                  <span className="font-bold text-navy-950">Product Media</span>
                 </div>
+                <span className="text-[10px] text-emerald-600 font-bold">Active</span>
+              </div>
 
-                <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <HardDrive className="w-4 h-4 text-purple-600" />
-                    <span className="font-bold text-navy-950">promotions</span>
-                  </div>
-                  <span className="text-[10px] text-emerald-600 font-bold">Public</span>
+              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-purple-600" />
+                  <span className="font-bold text-navy-950">Store Banners</span>
                 </div>
+                <span className="text-[10px] text-emerald-600 font-bold">Active</span>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Database Migration & SQL Setup */}
-        <div className="col-span-full bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-600" />
-              <div>
-                <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                  Supabase SQL Migration File Ready
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Located in project root: <code className="font-bold">supabase/schema.sql</code>
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={handleCopySql}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-navy-950 text-xs font-bold transition"
-            >
-              {copiedSql ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Path Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy SQL Reference</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
-              <span className="font-bold text-navy-950 block">Step 1: Open SQL Editor</span>
-              <p className="text-[11px] text-gray-500">
-                Go to your Supabase Dashboard and click <strong>SQL Editor</strong> in the left menu.
-              </p>
-            </div>
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
-              <span className="font-bold text-navy-950 block">Step 2: Paste Schema</span>
-              <p className="text-[11px] text-gray-500">
-                Open <code className="bg-white px-1 rounded">supabase/schema.sql</code>, copy its content, and paste it into the editor.
-              </p>
-            </div>
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1">
-              <span className="font-bold text-navy-950 block">Step 3: Click Run</span>
-              <p className="text-[11px] text-gray-500">
-                Click <strong>Run</strong>. All tables, RLS policies, buckets, and promo codes will be created in seconds!
-              </p>
             </div>
           </div>
         </div>

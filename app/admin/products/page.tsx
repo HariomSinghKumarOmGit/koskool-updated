@@ -61,6 +61,7 @@ import {
   ShippingSettings,
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { Product, ColorVariant, ProductSpecItem, ProductFaqItem } from '@/data/products';
 import { SavedColor, DEFAULT_SAVED_COLORS, getColorHex, getColorStyle } from '@/data/colors';
 import { uploadToStorage } from '@/lib/supabase';
@@ -1067,11 +1068,12 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
         <div>
           <h1 className="text-2xl font-black text-navy-950">Product Management</h1>
           <p className="text-xs text-gray-500">
-            {total} total items • Paginated in 20 items batches with Supabase synchronization
+            {total} total items • Paginated in batches of 20 with live store sync
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <AdminRefreshButton className="py-2.5" />
           <button
             type="button"
             onClick={handleToggleGlobalShipping}
@@ -1127,7 +1129,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
             <ArrowUpDown className="w-4 h-4 text-amber-600" />
             <span>Drag-and-Drop &amp; Position Controls Active</span>
             <span className="text-[11px] font-normal text-amber-700">
-              (Use Top/Up/Down/Bottom buttons to adjust sequence and save directly to Supabase)
+              (Use Top/Up/Down/Bottom buttons to adjust display sequence and click Save)
             </span>
           </div>
 
@@ -1151,7 +1153,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
       {orderSavedNotification && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2 animate-fadeIn">
           <Check className="w-4 h-4 text-emerald-600" />
-          <span>Product sequence successfully saved to Supabase database!</span>
+          <span>Product sequence successfully saved!</span>
         </div>
       )}
 
@@ -1266,7 +1268,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <td colSpan={9} className="py-12 text-center text-gray-400">
                     <div className="flex flex-col items-center gap-2">
                       <div className="w-8 h-8 border-3 border-navy-950 border-t-brand-600 rounded-full animate-spin" />
-                      <span>Loading products from Supabase...</span>
+                      <span>Loading products...</span>
                     </div>
                   </td>
                 </tr>
@@ -1516,7 +1518,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
             <div className="flex items-center justify-between border-b border-gray-100 pb-3 flex-shrink-0">
               <div>
                 <h2 className="text-lg sm:text-xl font-black text-navy-950">
-                  {editingProduct ? 'Edit Product' : 'Add New Product to Supabase'}
+                  {editingProduct ? 'Edit Product' : 'Add New Product'}
                 </h2>
                 <p className="text-xs text-gray-500">
                   Configure pricing, crossed-out MRP, colors, reviews & additional information
@@ -2808,7 +2810,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                           Product FAQs (Shown in &ldquo;FAQs&rdquo; Accordion)
                         </label>
                         <p className="text-[10px] text-gray-500">
-                          Add Q&amp;A pairs for this product. Saved directly to Supabase.
+                          Add Q&amp;A pairs for this product. Changes go live immediately after saving.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -3072,7 +3074,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <div className="space-y-2 pt-3 border-t border-gray-100">
                     <div className="flex items-center justify-between">
                       <label className="block text-xs font-bold text-gray-700">
-                        Product Images (Supabase Storage: <code>product-images</code> bucket)
+                        Product Images
                       </label>
                       <span className="text-[11px] text-gray-400">First image is primary thumbnail</span>
                     </div>
@@ -3081,7 +3083,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                     <div className="flex items-center gap-3">
                       <label className="cursor-pointer inline-flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-navy-950 px-4 py-2 rounded-xl text-xs font-bold transition">
                         <Upload className="w-4 h-4 text-brand-600" />
-                        <span>Upload Images to Supabase</span>
+                        <span>Upload Product Images</span>
                         <input
                           type="file"
                           multiple
@@ -3092,7 +3094,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                       </label>
                       {uploadingImage && (
                         <span className="text-xs text-brand-600 font-bold animate-pulse">
-                          Uploading to Supabase Storage ({uploadProgress}%)...
+                          Uploading images ({uploadProgress}%)...
                         </span>
                       )}
                     </div>
@@ -3142,7 +3144,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
               {/* Form Action Buttons */}
               <div className="flex items-center justify-between gap-3 pt-4 border-t border-gray-100 flex-shrink-0">
                 <span className="text-[11px] text-gray-400 hidden sm:inline">
-                  All changes sync to Supabase & storefront instantly
+                  All changes sync to the storefront instantly
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -3157,7 +3159,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                     className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-lg transition flex items-center gap-1.5"
                   >
                     <Save className="w-4 h-4" />
-                    <span>{editingProduct ? 'Save Product Changes' : 'Create Product in Supabase'}</span>
+                    <span>{editingProduct ? 'Save Product Changes' : 'Create Product'}</span>
                   </button>
                 </div>
               </div>

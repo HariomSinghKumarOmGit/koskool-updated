@@ -238,7 +238,7 @@ function TrackOrderContent() {
               disabled={loading}
               className="w-full bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold py-3.5 px-6 rounded-xl shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <span>{loading ? 'Searching Supabase Orders...' : 'Track Package'}</span>
+              <span>{loading ? 'Searching Orders...' : 'Track Package'}</span>
               <Search className="w-4 h-4" />
             </button>
           </form>

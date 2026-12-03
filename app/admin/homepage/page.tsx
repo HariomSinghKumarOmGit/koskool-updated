@@ -51,6 +51,7 @@ import {
   FeaturedSpotlightConfig,
   getAllCatalogProducts,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import BannerShowcaseManager from '@/components/admin/BannerShowcaseManager';
 import { Product } from '@/data/products';
 
@@ -302,6 +303,7 @@ export default function AdminHomepageLayoutPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <AdminRefreshButton />
           <Link
             href="/"
             target="_blank"

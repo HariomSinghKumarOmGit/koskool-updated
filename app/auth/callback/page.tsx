@@ -11,7 +11,7 @@ function CallbackContent() {
   const searchParams = useSearchParams();
   const hasRunRef = useRef(false);
   const [status, setStatus] = useState<'verifying' | 'success' | 'error'>('verifying');
-  const [message, setMessage] = useState('Verifying your email address with Supabase Auth...');
+  const [message, setMessage] = useState('Verifying your email address...');
 
   useEffect(() => {
     if (hasRunRef.current) return;

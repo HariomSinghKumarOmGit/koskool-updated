@@ -33,6 +33,7 @@ import {
   updateProduct,
   Category,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { Product } from '@/data/products';
 import { uploadToStorage } from '@/lib/supabase';
 
@@ -340,6 +341,7 @@ export default function AdminCategoriesPage() {
                 <Plus className="w-4 h-4" />
                 <span>Assign Products</span>
               </button>
+              <AdminRefreshButton />
             </div>
           </div>
 
@@ -419,6 +421,7 @@ export default function AdminCategoriesPage() {
             </div>
 
             <div className="flex items-center gap-3">
+              <AdminRefreshButton />
               <button
                 onClick={() => setIsReordering(!isReordering)}
                 className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition border ${
@@ -454,7 +457,7 @@ export default function AdminCategoriesPage() {
           {isReordering && (
             <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-center justify-between gap-3 animate-fadeIn">
               <span className="text-xs font-bold text-amber-900">
-                Use arrows to adjust category sequence and click Save to write to Supabase.
+                Use arrows to adjust category sequence and click Save to update the storefront.
               </span>
               <button
                 onClick={handleSaveOrder}
@@ -469,7 +472,7 @@ export default function AdminCategoriesPage() {
           {savedNotification && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2">
               <Check className="w-4 h-4 text-emerald-600" />
-              <span>Category order updated in Supabase!</span>
+              <span>Category order updated!</span>
             </div>
           )}
 
@@ -593,7 +596,7 @@ export default function AdminCategoriesPage() {
           <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-gray-200 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h2 className="text-base font-black text-navy-950">
-                {editingCategory ? 'Edit Category' : 'Add New Category to Supabase'}
+                {editingCategory ? 'Edit Category' : 'Add New Category'}
               </h2>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -659,7 +662,7 @@ export default function AdminCategoriesPage() {
                   </div>
                   <label className="cursor-pointer inline-flex items-center gap-1.5 bg-gray-100 hover:bg-gray-200 text-navy-950 px-3 py-2 rounded-xl text-xs font-bold transition">
                     <Upload className="w-3.5 h-3.5 text-brand-600" />
-                    <span>Upload to Supabase</span>
+                    <span>Upload Image</span>
                     <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                   </label>
                 </div>

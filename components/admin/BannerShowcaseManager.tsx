@@ -39,6 +39,7 @@ import {
   DEFAULT_BANNER_SHOWCASE_SECTIONS,
   getAllCatalogProducts,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { Product } from '@/data/products';
 
 const PRESET_BANNER_IMAGES = [
@@ -401,13 +402,16 @@ export default function BannerShowcaseManager() {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs rounded-2xl shadow-sm transition self-start sm:self-auto shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add New Banner Section</span>
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <AdminRefreshButton />
+          <button
+            onClick={handleOpenAdd}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs rounded-2xl shadow-sm transition"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add New Banner Section</span>
+          </button>
+        </div>
       </div>
 
       {/* Banners List */}

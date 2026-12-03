@@ -34,6 +34,7 @@ import {
   reorderHeroSlides,
   HeroSlide,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { uploadToStorage } from '@/lib/supabase';
 
 const PRESET_BANNER_IMAGES = [
@@ -164,7 +165,7 @@ export default function AdminHeroSectionPage() {
 
     setSlides(updatedSlides);
     await reorderHeroSlides(updatedSlides.map((s) => ({ id: s.id, display_order: s.display_order })));
-    showNotification(`Slide shifted to position #${targetIndex + 1}! Saved to Supabase.`);
+    showNotification(`Slide shifted to position #${targetIndex + 1}!`);
   };
 
   // Move directly to specific place (1st, 2nd, 3rd)
@@ -183,14 +184,14 @@ export default function AdminHeroSectionPage() {
 
     setSlides(updatedSlides);
     await reorderHeroSlides(updatedSlides.map((s) => ({ id: s.id, display_order: s.display_order })));
-    showNotification(`Slide placed in position #${newPosition}! Saved to Supabase.`);
+    showNotification(`Slide placed in position #${newPosition}!`);
   };
 
   const handleToggleActive = async (slide: HeroSlide) => {
     const updatedStatus = !slide.is_active;
     await updateHeroSlide(slide.id, { is_active: updatedStatus });
     setSlides(slides.map((s) => (s.id === slide.id ? { ...s, is_active: updatedStatus } : s)));
-    showNotification(`Slide #${slide.display_order} is now ${updatedStatus ? 'Visible' : 'Hidden'}! Saved to Supabase.`);
+    showNotification(`Slide #${slide.display_order} is now ${updatedStatus ? 'Visible' : 'Hidden'}!`);
   };
 
   const handleDelete = async (id: number | string) => {
@@ -198,7 +199,7 @@ export default function AdminHeroSectionPage() {
     await deleteHeroSlide(id);
     const updated = slides.filter((s) => s.id !== id);
     setSlides(updated);
-    showNotification('Hero slide removed from Supabase.');
+    showNotification('Hero slide removed.');
   };
 
   const handleOpenAdd = () => {
@@ -243,10 +244,10 @@ export default function AdminHeroSectionPage() {
     e.preventDefault();
     if (editingSlide) {
       await updateHeroSlide(editingSlide.id, formData);
-      showNotification('Slide updated! Saved to Supabase & live on homepage.');
+      showNotification('Slide updated! Now live on homepage.');
     } else {
       await createHeroSlide(formData);
-      showNotification('New slide added! Saved to Supabase & live on homepage.');
+      showNotification('New slide added! Now live on homepage.');
     }
     setIsModalOpen(false);
     loadSlides();
@@ -272,15 +273,16 @@ export default function AdminHeroSectionPage() {
             <h1 className="text-2xl font-black text-navy-950">Hero Slideshow Manager</h1>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Supabase Connected
+              Live Storefront
             </span>
           </div>
           <p className="text-xs text-gray-500">
-            Control the order (1st, 2nd, 3rd place, shift left/right), titles, badges, and action CTA links on the main homepage slideshow. Changes are synced directly with Supabase.
+            Control the order (1st, 2nd, 3rd place, shift left/right), titles, badges, and action CTA links on the main homepage slideshow. Changes apply directly to your live storefront.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
+          <AdminRefreshButton />
           <Link
             href="/"
             target="_blank"
@@ -304,10 +306,10 @@ export default function AdminHeroSectionPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2 font-black text-navy-950">
             <Sliders className="w-4 h-4 text-brand-600" />
-            <span>Interactive Positioning &amp; Shifting Active (Supabase Cloud Sync)</span>
+            <span>Interactive Positioning &amp; Shifting Active</span>
           </div>
           <p className="text-gray-600 text-[11px] leading-relaxed">
-            Use the <strong>Shift Left</strong> and <strong>Shift Right</strong> arrow controls or select <strong>Position 1st, 2nd, 3rd</strong> directly on each card. Any order or pricing changes are stored directly in Supabase and apply instantly to the homepage and subpages across all devices!
+            Use the <strong>Shift Left</strong> and <strong>Shift Right</strong> arrow controls or select <strong>Position 1st, 2nd, 3rd</strong> directly on each card. Any order or pricing changes apply instantly to the homepage and subpages across all devices!
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">

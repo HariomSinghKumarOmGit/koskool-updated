@@ -580,7 +580,7 @@ export default function CheckoutPage() {
     setSubmittingPhase(
       paymentMethod === 'razorpay'
         ? 'Initiating secure Razorpay checkout...'
-        : 'Creating Order in Supabase...'
+        : 'Placing Your Order...'
     );
 
     const baseOrderPayload = {

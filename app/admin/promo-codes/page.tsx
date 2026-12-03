@@ -26,6 +26,7 @@ import {
   PromoCode,
   getProducts,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { Product, PRODUCTS } from '@/data/products';
 
 export default function AdminPromoCodesPage() {
@@ -200,6 +201,7 @@ export default function AdminPromoCodesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <AdminRefreshButton className="py-2.5" />
           <button
             onClick={() => handleOpenAdd('free_shipping')}
             className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md transition"
@@ -268,7 +270,7 @@ export default function AdminPromoCodesPage() {
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-gray-400">
                     <div className="w-8 h-8 border-3 border-navy-950 border-t-brand-600 rounded-full animate-spin mx-auto mb-2" />
-                    <span>Loading coupon rules from Supabase...</span>
+                    <span>Loading coupon rules...</span>
                   </td>
                 </tr>
               ) : promos.length === 0 ? (

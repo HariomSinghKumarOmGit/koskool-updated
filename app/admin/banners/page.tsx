@@ -28,6 +28,7 @@ import {
   reorderPromotionalBanners,
   PromotionalBanner,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { uploadToStorage } from '@/lib/supabase';
 import BannerShowcaseManager from '@/components/admin/BannerShowcaseManager';
 
@@ -267,13 +268,16 @@ export default function AdminBannersPage() {
               </p>
             </div>
 
-            <button
-              onClick={handleOpenAdd}
-              className="inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Promotional Banner</span>
-            </button>
+            <div className="flex items-center gap-2.5">
+              <AdminRefreshButton />
+              <button
+                onClick={handleOpenAdd}
+                className="inline-flex items-center gap-1.5 bg-brand-600 hover:bg-brand-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-lg transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Promotional Banner</span>
+              </button>
+            </div>
           </div>
 
           {/* Info Card Explaining Position Number and Link to Hero Slides */}

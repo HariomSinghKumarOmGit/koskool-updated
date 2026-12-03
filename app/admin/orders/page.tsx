@@ -24,6 +24,7 @@ import {
   Order,
   OrderStatus,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import { supabase } from '@/lib/supabase';
 
 const STATUS_OPTIONS: OrderStatus[] = [
@@ -294,7 +295,7 @@ export default function AdminOrdersPage() {
           setTrackingNotes(DEFAULT_STATUS_NOTES[nextAfter] || '');
           setUpdateSuccessMsg(`Order ${ord.order_number} updated to ${targetStatus}! Customer account & tracker synced.`);
           if (res.syncedToDb === false && res.error) {
-            setUpdateWarningMsg(`Saved locally, but Supabase returned: ${res.error}`);
+            setUpdateWarningMsg(`Saved locally, but sync returned: ${res.error}`);
           }
         }
 
@@ -371,7 +372,7 @@ export default function AdminOrdersPage() {
         setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? updatedOrder : o)));
         setUpdateSuccessMsg(`Delivery update saved! Order is now ${updateStatus} and synced to the customer's account.`);
         if (res.syncedToDb === false && res.error) {
-          setUpdateWarningMsg(`Saved locally, but Supabase sync reported: ${res.error}`);
+          setUpdateWarningMsg(`Saved locally, but sync reported: ${res.error}`);
         }
         const nextAfter = getNextStatus(updateStatus) || updateStatus;
         setUpdateStatus(nextAfter);
@@ -434,15 +435,7 @@ export default function AdminOrdersPage() {
               ).length
             }
           </span>
-          <button
-            type="button"
-            onClick={() => fetchOrdersList(false)}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-navy-950 bg-white hover:bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-200 shadow-sm transition disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
+          <AdminRefreshButton />
         </div>
       </div>
 

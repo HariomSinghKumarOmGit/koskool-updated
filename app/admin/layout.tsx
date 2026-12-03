@@ -26,6 +26,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
+import { invalidateProductCaches } from '@/services/api';
 
 interface NavItem {
   name: string;
@@ -53,6 +54,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const { user, isAdmin, isLoading, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [adminRefreshKey, setAdminRefreshKey] = useState(0);
+
+  useEffect(() => {
+    const onAdminRefresh = () => {
+      invalidateProductCaches();
+      setAdminRefreshKey((prev) => prev + 1);
+      router.refresh();
+    };
+    window.addEventListener('koskool_admin_refresh', onAdminRefresh);
+    return () => window.removeEventListener('koskool_admin_refresh', onAdminRefresh);
+  }, [router]);
 
   // If on admin/login, do not wrap with sidebar
   const isLoginPage = pathname === '/admin/login';
@@ -237,7 +249,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
-          {children}
+          <div key={adminRefreshKey} className="space-y-6">
+            {children}
+          </div>
         </main>
       </div>
     </div>

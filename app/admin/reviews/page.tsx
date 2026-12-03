@@ -7,6 +7,7 @@ import {
   getAllReviews,
   deleteReview,
 } from '@/services/api';
+import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
 import {
   Star,
   ShieldCheck,
@@ -113,15 +114,7 @@ export default function AdminReviewsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadAllReviews}
-          disabled={loading}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 transition shadow-sm"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <AdminRefreshButton className="self-start sm:self-auto" />
       </div>
 
       {/* Overview Stat Cards */}
