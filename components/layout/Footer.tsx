@@ -46,7 +46,7 @@ export default function Footer() {
               </span>
             </Link>
             <p className="text-xs text-gray-400 leading-relaxed pr-4">
-              KOSKOOL is India’s dedicated brand for durable, comfortable school footwear for school-going kids. Engineered to support children from kindergarten steps through high school milestones.
+              KOSKOOL is India’s dedicated brand for durable, comfortable school footwear for school-going kids. Engineered to support children from primary classes through high school milestones.
             </p>
 
             <div className="space-y-2 pt-2 text-xs">
@@ -106,7 +106,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/about#contact" className="hover:text-white transition">
+                <Link href="/contact" className="hover:text-white transition">
                   Contact Us
                 </Link>
               </li>
@@ -120,28 +120,28 @@ export default function Footer() {
             </h4>
             <ul className="space-y-2 text-xs">
               <li>
-                <Link href="/collections/boys" className="hover:text-white transition">
-                  Boys Footwear
-                </Link>
-              </li>
-              <li>
-                <Link href="/collections/girls" className="hover:text-white transition">
-                  Girls Footwear
-                </Link>
-              </li>
-              <li>
                 <Link href="/collections/school-shoes" className="hover:text-white transition">
                   School Shoes
                 </Link>
               </li>
               <li>
-                <Link href="/collections/sports-shoes" className="hover:text-white transition">
-                  Sports Shoes
+                <Link href="/collections/laces" className="hover:text-white transition">
+                  Laces
                 </Link>
               </li>
               <li>
-                <Link href="/collections/fabric-shoes" className="hover:text-white transition">
-                  Fabric Shoes
+                <Link href="/collections/velcro" className="hover:text-white transition">
+                  Velcro
+                </Link>
+              </li>
+              <li>
+                <Link href="/collections/knitting" className="hover:text-white transition">
+                  Knitting
+                </Link>
+              </li>
+              <li>
+                <Link href="/collections/customised" className="hover:text-white transition">
+                  Customised Schools
                 </Link>
               </li>
             </ul>

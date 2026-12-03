@@ -9,7 +9,7 @@ export default function MarqueeTicker() {
     { text: 'KOSKOOL PREMIUM SCHOOL FOOTWEAR', icon: ShieldCheck },
     { text: 'CBSE & ICSE UNIFORM COMPLIANT', icon: Award },
     { text: 'HEAVY DUTY ANTI-SKID SOLES', icon: CheckCircle2 },
-    { text: 'KINDERGARTEN • MIDDLE WING • SENIOR WING', icon: ShieldCheck },
+    { text: 'LACES • VELCRO • KNITTING • CUSTOMISED SCHOOL SHOES', icon: ShieldCheck },
     { text: 'ALL-INDIA FACTORY DISPATCH FROM DELHI', icon: Award },
   ];
 

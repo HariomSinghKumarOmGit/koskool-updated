@@ -34,7 +34,7 @@ import BannerShowcaseManager from '@/components/admin/BannerShowcaseManager';
 const PRESET_BANNER_IMAGES = [
   { label: 'School Uniform Hero (Boys & Girls)', url: '/images/banners/hb1-desktop.jpg' },
   { label: 'PT & Sports Drill Shoes Banner', url: '/images/banners/hb2-desktop.jpg' },
-  { label: 'Kindergarten & Junior Steps Banner', url: '/images/banners/hb3-desktop.jpg' },
+  { label: 'School Shoes & Junior Steps Banner', url: '/images/banners/hb3-desktop.jpg' },
   { label: 'KOSKOOL Classroom & Everyday Banner', url: '/images/banners/fb1-desktop.jpg' },
   { label: 'KOSKOOL School Morning Collection Banner', url: '/images/banners/fb2-desktop.jpg' },
 ];

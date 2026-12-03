@@ -102,14 +102,14 @@ export default function ProductFilters({
         </div>
       </div>
 
-      {/* School Level Filter */}
+      {/* School Shoes Style Filter */}
       <div className="space-y-2.5 pt-3 border-t border-gray-100">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">School Level</h4>
+        <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">School Shoes</h4>
         <div className="space-y-1.5">
           {[
-            { id: 'kindergarten', label: 'Kindergarten (Ages 3-6)' },
-            { id: 'middle-wing', label: 'Middle Wing (Classes 1-8)' },
-            { id: 'senior-wing', label: 'Senior Wing (Classes 9-12)' },
+            { id: 'laces', label: 'Laces' },
+            { id: 'velcro', label: 'Velcro' },
+            { id: 'knitting', label: 'Knitting' },
           ].map((item) => (
             <label key={item.id} className="flex items-center gap-2.5 text-xs text-gray-700 cursor-pointer select-none">
               <input

@@ -2,13 +2,21 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { getProductsByCollection, filterProductsByCollection, getCollectionTitle, Product, PRODUCTS } from '@/data/products';
+import {
+  filterProductsByCollection,
+  getCollectionTitle,
+  CUSTOMISED_SCHOOL_OPTIONS,
+  Product,
+  PRODUCTS,
+} from '@/data/products';
 import { getAllCatalogProducts, getCategories, getFootwearCategories } from '@/services/api';
 import CategoryTemplate from '@/components/product/CategoryTemplate';
 
+const SCHOOL_SLUGS = new Set<string>(CUSTOMISED_SCHOOL_OPTIONS.map((s) => s.id));
+
 export default function CollectionPage() {
   const params = useParams();
-  const slug = (params?.slug as string) || 'boys';
+  const slug = (params?.slug as string) || 'all';
 
   const collectionInfo = getCollectionTitle(slug);
   const [dynamicCategory, setDynamicCategory] = useState<{ title: string; subtitle: string; badge?: string } | null>(null);
@@ -85,19 +93,25 @@ export default function CollectionPage() {
   else if (slug === 'kids' || slug.startsWith('kids-')) initialGender = 'kids';
 
   let initialProductType: string | undefined = undefined;
-  if (slug.includes('school-shoes')) initialProductType = 'school-shoes';
-  else if (slug.includes('sports-shoes')) initialProductType = 'sports-shoes';
-  else if (slug.includes('fabric-shoes') || slug.includes('canvas')) initialProductType = 'fabric-shoes';
-  else if (slug.includes('bag')) initialProductType = 'bags';
-  else if (slug.includes('accessories')) initialProductType = 'accessories';
-  else if (slug !== 'boys' && slug !== 'girls' && slug !== 'kids' && slug !== 'all' && !slug.includes('wing') && !slug.includes('kindergarten')) {
-    initialProductType = slug;
+  if (slug.includes('school-shoes') && !slug.includes('laces') && !slug.includes('velcro') && !slug.includes('knitting')) {
+    initialProductType = 'school-shoes';
+  } else if (slug.includes('sports-shoes')) {
+    initialProductType = 'sports-shoes';
+  } else if (slug.includes('fabric-shoes') || slug.includes('canvas')) {
+    initialProductType = 'fabric-shoes';
   }
 
-  let initialSchoolLevel: string | undefined = undefined;
-  if (slug.includes('kindergarten')) initialSchoolLevel = 'kindergarten';
-  else if (slug.includes('middle-wing')) initialSchoolLevel = 'middle-wing';
-  else if (slug.includes('senior-wing')) initialSchoolLevel = 'senior-wing';
+  let initialShoeStyle: string | undefined = undefined;
+  if (slug === 'laces' || slug.includes('laces')) initialShoeStyle = 'laces';
+  else if (slug === 'velcro' || slug.includes('velcro')) initialShoeStyle = 'velcro';
+  else if (slug === 'knitting' || slug.includes('knitting')) initialShoeStyle = 'knitting';
+
+  let initialCustomSchool: string | undefined = undefined;
+  if (SCHOOL_SLUGS.has(slug)) {
+    initialCustomSchool = slug;
+  } else if (slug === 'customised') {
+    initialCustomSchool = 'customised';
+  }
 
   const currentCollectionProducts = filterProductsByCollection(allProducts, slug);
   const displayProducts = currentCollectionProducts.length > 0
@@ -118,7 +132,8 @@ export default function CollectionPage() {
       allCatalogProducts={allProducts}
       initialGender={initialGender}
       initialProductType={initialProductType}
-      initialSchoolLevel={initialSchoolLevel}
+      initialShoeStyle={initialShoeStyle}
+      initialCustomSchool={initialCustomSchool}
       showBanner={true}
       isLoading={loadingProducts && allProducts.length === 0}
     />

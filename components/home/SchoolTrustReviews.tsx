@@ -43,10 +43,10 @@ export default function SchoolTrustReviews() {
       name: 'Dr. Neha Verma',
       location: 'Bengaluru, Karnataka',
       school: 'National Public School (NPS)',
-      student: 'Mother of Kabir (Kindergarten)',
+      student: 'Mother of Kabir (Class 1)',
       rating: 5,
       review:
-        'Finding genuine orthopedic lightweight shoes for nursery was tough until we found Koskool. The cushion support prevents heel pain after long school days.',
+        'Finding genuine orthopedic lightweight shoes for school was tough until we found Koskool. The cushion support prevents heel pain after long school days.',
       verified: 'Verified School Buyer',
     },
     {

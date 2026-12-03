@@ -13,12 +13,19 @@ interface MegaMenuProps {
 export default function MegaMenu({ item, onClose }: MegaMenuProps) {
   if (!item.columns || item.columns.length === 0) return null;
 
+  const gridColsClass =
+    item.columns.length === 1
+      ? 'grid-cols-1'
+      : item.columns.length === 2
+      ? 'grid-cols-2'
+      : 'grid-cols-3';
+
   return (
-    <div className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-max min-w-[620px] max-w-[90vw] bg-white border border-t-0 border-gray-200/90 rounded-b-3xl shadow-[0_22px_50px_-12px_rgba(15,23,42,0.18)] px-8 py-6 animate-fadeIn">
+    <div className="absolute left-1/2 -translate-x-1/2 top-full z-50 w-max min-w-[560px] max-w-[90vw] bg-white border border-t-0 border-gray-200/90 rounded-b-3xl shadow-[0_22px_50px_-12px_rgba(15,23,42,0.18)] px-8 py-6 animate-fadeIn">
       {/* Subtle top-edge highlight connecting seamlessly to navbar */}
       <div className="absolute top-0 left-6 right-6 h-[2px] bg-gradient-to-r from-transparent via-brand-500/40 to-transparent" />
 
-      <div className="grid grid-cols-3 gap-10">
+      <div className={`grid ${gridColsClass} gap-10`}>
         {item.columns.map((col, idx) => (
           <div key={idx} className="space-y-3 min-w-[165px]">
             {col.href ? (

@@ -57,7 +57,7 @@ export const INITIAL_PROMO_CODES: PromoCode[] = [
     discountType: 'fixed',
     discountValue: 100,
     minOrderValue: 599,
-    description: '₹100 Instant Discount for Kindergarten & Primary parents',
+    description: '₹100 Instant Discount for First-Time School Shoe Buyers',
     isActive: true,
     usageCount: 118,
     createdAt: '2026-03-01',

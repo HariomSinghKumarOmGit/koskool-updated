@@ -660,7 +660,7 @@ export default function AdminHomepageLayoutPage() {
       {activeTab === 'levels' && (
         <div className="space-y-6">
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900">
-            <strong>School Grade Levels Customizer:</strong> Set the order (Kindergarten, Middle Wing, Senior Wing) and adjust the starting price degrees displayed on the homepage cards.
+            <strong>School Shoes Categories Customizer:</strong> Set the order (Laces, Velcro, Knitting) and adjust the starting price displayed on the homepage cards.
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

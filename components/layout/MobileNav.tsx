@@ -92,23 +92,29 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
   // Helper to get category icon & subtitle
   const getCategoryMeta = (title: string) => {
     switch (title.toUpperCase()) {
-      case 'BOYS':
+      case 'OUR PRODUCTS':
         return {
           icon: <GraduationCap className="w-[18px] h-[18px]" />,
           iconBg: 'bg-brand-50 text-brand-600 ring-1 ring-brand-200/60',
-          subtitle: 'School, Sports & Fabric Shoes',
+          subtitle: 'School Shoes & Customised Schools',
         };
-      case 'GIRLS':
+      case 'MORE DETAILS':
         return {
           icon: <Sparkles className="w-[18px] h-[18px]" />,
-          iconBg: 'bg-rose-50 text-rose-500 ring-1 ring-rose-200/60',
-          subtitle: 'Mary Jane, PT & Canvas Shoes',
+          iconBg: 'bg-blue-50 text-blue-600 ring-1 ring-blue-200/60',
+          subtitle: 'Factory, Track Order, Policies & FAQs',
         };
-      case 'ABOUT':
+      case 'COMPANY PROFILE':
         return {
           icon: <Info className="w-[18px] h-[18px]" />,
           iconBg: 'bg-teal-50 text-teal-600 ring-1 ring-teal-200/60',
           subtitle: 'Bawana Factory & Heritage',
+        };
+      case 'CONTACT US':
+        return {
+          icon: <Phone className="w-[18px] h-[18px]" />,
+          iconBg: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200/60',
+          subtitle: 'Direct Inquiries & Factory Support',
         };
       default:
         return {
@@ -211,7 +217,6 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
               const hasSub = !!item.columns && item.columns.length > 0;
               const isExpanded = expandedIndex === idx;
               const isActive = pathname.startsWith(item.href) && item.href !== '/';
-              const isFootwear = item.title.toUpperCase() === 'BOYS' || item.title.toUpperCase() === 'GIRLS';
               const meta = getCategoryMeta(item.title);
 
               return (
@@ -257,9 +262,9 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {item.title === 'BOYS' && (
+                        {item.title === 'OUR PRODUCTS' && (
                           <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-brand-50 text-brand-600 border border-brand-200/60">
-                            Popular
+                            Catalog
                           </span>
                         )}
                         <ChevronDown
@@ -315,8 +320,8 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                         <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                       </Link>
 
-                      {/* Case 1: FOOTWEAR (BOYS & GIRLS) - Clean grouped categories */}
-                      {isFootwear && (
+                      {/* Grouped categories inside accordion */}
+                      {hasSub && (
                         <div className="space-y-2.5">
                           {item.columns!.map((col, cIdx) => (
                             <div
@@ -338,7 +343,6 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                                 )}
                               </div>
 
-                              {/* Wings chips: Kindergarten, Middle Wing, Senior Wing */}
                               <div className="grid grid-cols-1 gap-1.5 pt-0.5">
                                 {col.items.map((sub, sIdx) => (
                                   <Link
@@ -371,49 +375,49 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
             })}
           </div>
 
-          {/* Quick Shop By School Wing Section */}
+          {/* Quick Shop By School Shoes Style */}
           <div className="px-4 py-3.5 bg-gray-50/70 border-t border-gray-100">
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Shop By School Wing
+                School Shoes Categories
               </span>
               <span className="text-[10px] text-brand-600 font-semibold bg-brand-50 px-2 py-0.5 rounded-full">
-                Nursery – Class 12
+                All Sizes
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <Link
-                href="/collections/kindergarten"
+                href="/collections/laces"
                 onClick={onClose}
                 className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-amber-300 active:scale-[0.97] transition shadow-sm"
               >
                 <span className="absolute inset-x-0 top-0 h-0.5 bg-amber-400" />
                 <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
-                  Kindergarten
+                  Laces
                 </span>
-                <span className="block text-[9.5px] text-gray-500 mt-0.5">Nursery &amp; KG</span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Lace-Up</span>
               </Link>
               <Link
-                href="/collections/middle-wing"
+                href="/collections/velcro"
                 onClick={onClose}
                 className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-navy-300 active:scale-[0.97] transition shadow-sm"
               >
                 <span className="absolute inset-x-0 top-0 h-0.5 bg-navy-600" />
                 <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
-                  Middle Wing
+                  Velcro
                 </span>
-                <span className="block text-[9.5px] text-gray-500 mt-0.5">Classes 1 – 8</span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Easy Strap</span>
               </Link>
               <Link
-                href="/collections/senior-wing"
+                href="/collections/knitting"
                 onClick={onClose}
                 className="group relative overflow-hidden py-2.5 px-1.5 rounded-xl bg-white border border-gray-200/80 text-center hover:border-emerald-300 active:scale-[0.97] transition shadow-sm"
               >
                 <span className="absolute inset-x-0 top-0 h-0.5 bg-emerald-500" />
                 <span className="block text-[11px] font-extrabold text-navy-950 leading-tight">
-                  Senior Wing
+                  Knitting
                 </span>
-                <span className="block text-[9.5px] text-gray-500 mt-0.5">Classes 9 – 12</span>
+                <span className="block text-[9.5px] text-gray-500 mt-0.5">Breathable</span>
               </Link>
             </div>
           </div>

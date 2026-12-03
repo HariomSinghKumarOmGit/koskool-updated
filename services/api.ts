@@ -307,7 +307,7 @@ const DEFAULT_PROMO_CODES: PromoCode[] = [
   {
     id: 'pr-firststep',
     code: 'FIRSTSTEP',
-    description: '₹100 Instant Discount for Kindergarten & Primary parents',
+    description: '₹100 Instant Discount for First-Time School Shoe Buyers',
     discount_type: 'fixed',
     discount_value: 100,
     min_order_amount: 599,
@@ -556,7 +556,7 @@ export function formatDbProduct(item: any): Product {
     originalPrice,
     discountPercent,
     gender: item.gender || 'boys',
-    schoolLevel: item.school_level ?? item.schoolLevel ?? ['middle-wing'],
+    schoolLevel: item.school_level ?? item.schoolLevel ?? [],
     productType: item.product_type ?? item.productType ?? 'school-shoes',
     accessoryCategory: item.accessory_category ?? item.accessoryCategory,
     bagCategory: item.bag_category ?? item.bagCategory,
@@ -567,6 +567,9 @@ export function formatDbProduct(item: any): Product {
     categoryOptions: item.category_options ?? item.categoryOptions ?? undefined,
     additionalInfo: item.additional_info ?? item.additionalInfo ?? undefined,
     shippingInfo: item.shipping_info ?? item.shippingInfo ?? undefined,
+    specifications: Array.isArray(item.specifications) ? item.specifications : undefined,
+    tradeInfo: Array.isArray(item.trade_info ?? item.tradeInfo) ? (item.trade_info ?? item.tradeInfo) : undefined,
+    faqs: Array.isArray(item.faqs) ? item.faqs : undefined,
     shippingCharge,
     capacity: item.capacity,
     sizePrices: item.size_prices ?? item.sizePrices ?? PRODUCTS.find((p) => p.id === item.id || p.slug === item.slug)?.sizePrices,
@@ -807,9 +810,9 @@ export async function getCollectionProducts(slug: string, options?: { limit?: nu
 
     if (slug === 'boys' || slug === 'girls' || slug === 'kids' || slug === 'unisex') {
       query = query.eq('gender', slug);
-    } else if (['school-shoes', 'sports-shoes', 'fabric-shoes', 'bags', 'accessories'].includes(slug)) {
+    } else if (['school-shoes', 'sports-shoes', 'fabric-shoes', 'customised', 'bags', 'accessories'].includes(slug)) {
       query = query.eq('product_type', slug);
-    } else if (['kindergarten', 'middle-wing', 'senior-wing'].includes(slug)) {
+    } else if (['laces', 'velcro', 'knitting'].includes(slug)) {
       query = query.contains('school_level', [slug]);
     } else if (slug.includes('accessories')) {
       query = query.eq('product_type', 'accessories');
@@ -965,7 +968,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     original_price: originalPrice,
     discount_percent: discountPercent,
     gender: product.gender || 'boys',
-    school_level: product.schoolLevel || ['middle-wing'],
+    school_level: product.schoolLevel || [],
     product_type: product.productType || 'school-shoes',
     accessory_category: product.accessoryCategory,
     bag_category: product.bagCategory,
@@ -990,6 +993,9 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
   if (product.categoryOptions) dbPayload.category_options = product.categoryOptions;
   if (product.additionalInfo) dbPayload.additional_info = product.additionalInfo;
   if (product.shippingInfo) dbPayload.shipping_info = product.shippingInfo;
+  if (Array.isArray(product.specifications)) dbPayload.specifications = product.specifications;
+  if (Array.isArray(product.tradeInfo)) dbPayload.trade_info = product.tradeInfo;
+  if (Array.isArray(product.faqs)) dbPayload.faqs = product.faqs;
   const normalizedShippingCharge = normalizeProductShippingCharge(product.shippingCharge);
   if (normalizedShippingCharge !== null) dbPayload.shipping_charge = normalizedShippingCharge;
   if (normalizedSizePrices !== undefined) dbPayload.size_prices = normalizedSizePrices;
@@ -1006,6 +1012,9 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
         delete fallbackPayload.category_options;
         delete fallbackPayload.additional_info;
         delete fallbackPayload.shipping_info;
+        delete fallbackPayload.specifications;
+        delete fallbackPayload.trade_info;
+        delete fallbackPayload.faqs;
         delete fallbackPayload.shipping_charge;
         delete fallbackPayload.size_prices;
         await supabase.from('products').insert([fallbackPayload]);
@@ -1029,7 +1038,7 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     discountPercent,
     sizePrices: normalizedSizePrices,
     gender: (product.gender as any) || 'boys',
-    schoolLevel: product.schoolLevel && product.schoolLevel.length > 0 ? product.schoolLevel : ['middle-wing'],
+    schoolLevel: product.schoolLevel && product.schoolLevel.length > 0 ? product.schoolLevel : [],
     productType: (product.productType as any) || 'school-shoes',
     accessoryCategory: product.accessoryCategory,
     bagCategory: product.bagCategory,
@@ -1040,6 +1049,9 @@ export async function createProduct(product: Partial<Product>): Promise<{ succes
     categoryOptions: product.categoryOptions,
     additionalInfo: product.additionalInfo,
     shippingInfo: product.shippingInfo,
+    specifications: product.specifications,
+    tradeInfo: product.tradeInfo,
+    faqs: product.faqs,
     shippingCharge: normalizedShippingCharge,
     images: dbPayload.images,
     rating: Number(product.rating ?? 4.8),
@@ -1092,6 +1104,9 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
     if (updates.categoryOptions !== undefined) dbUpdates.category_options = updates.categoryOptions;
     if (updates.additionalInfo !== undefined) dbUpdates.additional_info = updates.additionalInfo;
     if (updates.shippingInfo !== undefined) dbUpdates.shipping_info = updates.shippingInfo;
+    if (updates.specifications !== undefined) dbUpdates.specifications = updates.specifications;
+    if (updates.tradeInfo !== undefined) dbUpdates.trade_info = updates.tradeInfo;
+    if (updates.faqs !== undefined) dbUpdates.faqs = updates.faqs;
     if (updates.shippingCharge !== undefined) {
       dbUpdates.shipping_charge = normalizeProductShippingCharge(updates.shippingCharge);
     }
@@ -1107,6 +1122,9 @@ export async function updateProduct(id: string, updates: Partial<Product & { is_
         delete safeUpdates.category_options;
         delete safeUpdates.additional_info;
         delete safeUpdates.shipping_info;
+        delete safeUpdates.specifications;
+        delete safeUpdates.trade_info;
+        delete safeUpdates.faqs;
         delete safeUpdates.shipping_charge;
         delete safeUpdates.size_prices;
         await supabase.from('products').update(safeUpdates).eq('id', id);
@@ -3280,7 +3298,7 @@ export interface HomepageSection {
 export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
   { id: 'hero', name: 'Hero Banner Slideshow', description: 'Primary carousel with official 2026 uniform slides & action CTA buttons', badge: 'Hero Top', display_order: 1, is_active: true },
   { id: 'shop_footwear', name: 'Shop By Footwear Carousel', description: 'Interactive carousel of footwear categories with starting prices', badge: 'Category Showcase', display_order: 2, is_active: true },
-  { id: 'school_level', name: 'Shop By School Level', description: 'Kindergarten, Middle Wing, and Senior Wing segmented cards', badge: 'Grade Levels', display_order: 3, is_active: true },
+  { id: 'school_level', name: 'School Shoes & Customised Schools', description: 'Laces, Velcro, Knitting categories and particular school collections', badge: 'Categories', display_order: 3, is_active: true },
   { id: 'popular_picks', name: 'Popular School Picks', description: 'Interactive tabs with school footwear product cards', badge: 'Trending', display_order: 4, is_active: true },
   { id: 'featured_spotlight', name: 'Trending Spotlight Product', description: 'Full sticky product detail view with multi-image gallery & sizing', badge: 'Spotlight', display_order: 5, is_active: true },
   { id: 'banner_showcase', name: 'Collection Banners & Grid', description: 'Featured school footwear collection cards', badge: 'Banners', display_order: 6, is_active: true },
@@ -3444,14 +3462,14 @@ export const DEFAULT_FOOTWEAR_CATEGORIES: FootwearCategoryCard[] = [
     show_on_homepage: true,
   },
   {
-    id: 'kindergarten-velcro',
-    title: 'Junior Easy-Strap Shoes',
-    subtitle: 'Super lightweight self-fastening velcro shoes designed specifically for nursery and kindergarten students.',
+    id: 'velcro-school-shoes',
+    title: 'Velcro School Shoes',
+    subtitle: 'Super lightweight self-fastening velcro shoes designed for quick everyday school wear.',
     image: '/images/products/school-shoes-black-dlx.jpg',
-    tag: 'Early Steps Special',
-    href: '/collections/kindergarten',
-    features: ['Dual Velcro', 'Under 200g Weight', 'Toe Protection'],
-    startingPrice: '₹429',
+    tag: 'Easy Strap',
+    href: '/collections/velcro',
+    features: ['Dual Velcro', 'Lightweight Design', 'Toe Protection'],
+    startingPrice: '₹359',
     display_order: 5,
     is_active: false,
     show_on_homepage: false,
@@ -3656,10 +3674,10 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
     subtitle: 'Anti-skid soles and cushioned support made for busy school mornings and playground play.',
     primaryCtaText: 'Explore Collection',
     primaryCtaLink: '/collections/school-shoes',
-    secondaryCtaText: 'Kindergarten',
-    secondaryCtaLink: '/collections/kindergarten',
-    tertiaryCtaText: 'Middle Wing',
-    tertiaryCtaLink: '/collections/middle-wing',
+    secondaryCtaText: 'Laces',
+    secondaryCtaLink: '/collections/laces',
+    tertiaryCtaText: 'Velcro',
+    tertiaryCtaLink: '/collections/velcro',
     display_order: 3,
     is_active: true,
   },
@@ -3667,15 +3685,15 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
     id: 4,
     desktopImage: '/images/banners/hb4-desktop.jpg',
     mobileImage: '/images/banners/hb4-mobile.jpg',
-    badge: 'SENIOR & MIDDLE WING',
+    badge: 'CUSTOMISED SCHOOLS',
     title: 'Approved by Students & Parents',
     subtitle: 'Uniform-compliant school footwear available in sizes 7C through 10.',
     primaryCtaText: 'Shop Now',
-    primaryCtaLink: '/collections/middle-wing',
-    secondaryCtaText: 'Senior Wing',
-    secondaryCtaLink: '/collections/senior-wing',
-    tertiaryCtaText: 'All Shoes',
-    tertiaryCtaLink: '/collections/school-shoes',
+    primaryCtaLink: '/collections/school-shoes',
+    secondaryCtaText: 'Customised',
+    secondaryCtaLink: '/collections/customised',
+    tertiaryCtaText: 'Knitting',
+    tertiaryCtaLink: '/collections/knitting',
     display_order: 4,
     is_active: true,
   },
@@ -3684,14 +3702,14 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
     desktopImage: '/images/banners/hb5-desktop.jpg',
     mobileImage: '/images/banners/hb5-mobile.jpg',
     badge: 'CLASSROOM READY',
-    title: 'Built for Little Learners',
+    title: 'Built for Everyday Comfort',
     subtitle: 'Easy-wear school shoes designed for comfort, grip, and everyday classroom adventures.',
-    primaryCtaText: 'Shop Kindergarten',
-    primaryCtaLink: '/collections/kindergarten',
+    primaryCtaText: 'Shop Velcro',
+    primaryCtaLink: '/collections/velcro',
     secondaryCtaText: 'School Shoes',
     secondaryCtaLink: '/collections/school-shoes',
-    tertiaryCtaText: 'Socks Shoes',
-    tertiaryCtaLink: '/collections/fabric-shoes',
+    tertiaryCtaText: 'Knitting',
+    tertiaryCtaLink: '/collections/knitting',
     display_order: 5,
     is_active: true,
   },
@@ -3808,47 +3826,48 @@ export interface SchoolLevelItem {
 
 export const DEFAULT_SCHOOL_LEVELS: SchoolLevelItem[] = [
   {
-    id: 'kindergarten',
-    title: 'Kindergarten',
-    subtitle: 'Nursery to Prep (Ages 3-6)',
-    description: 'Ultra-cushioned school shoes with self-fastening velcro straps and soft padded collars for tiny feet.',
-    badge: 'Early Steps',
-    color: 'from-amber-500 to-orange-600',
-    href: '/collections/kindergarten',
-    points: ['Easy-Strap Velcro', 'Lightweight Under 250g', 'Soft Padded Collar'],
-    startingPrice: '₹359',
+    id: 'laces',
+    title: 'Laces',
+    subtitle: 'Classic Lace-Up School Shoes',
+    description: 'Traditional lace-up school shoes engineered for a secure fit, polished assembly look, and heavy-duty daily wear.',
+    badge: 'Lace-Up',
+    color: 'from-blue-600 to-navy-900',
+    href: '/collections/laces',
+    points: ['Secure Lace Grip', 'Scuff-Resistant Upper', 'All-Day Arch Support'],
+    startingPrice: '₹399',
     display_order: 1,
     is_active: true,
   },
   {
-    id: 'middle-wing',
-    title: 'Middle Wing',
-    subtitle: 'Classes 1 to 8 (Ages 6-13)',
-    description: 'Heavy-duty school footwear built to withstand playground games, rigorous daily wear, and sports periods.',
-    badge: 'Core School Years',
-    color: 'from-blue-600 to-navy-900',
-    href: '/collections/middle-wing',
-    points: ['Anti-Skid Traction', 'Scuff-Resistant Upper', 'All-Day Arch Support'],
-    startingPrice: '₹399',
+    id: 'velcro',
+    title: 'Velcro',
+    subtitle: 'Easy-Strap Velcro School Shoes',
+    description: 'Quick-fasten velcro school shoes with cushioned insoles and non-marking anti-skid soles for effortless mornings.',
+    badge: 'Easy Strap',
+    color: 'from-amber-500 to-orange-600',
+    href: '/collections/velcro',
+    points: ['Strong Hook-and-Loop', 'Lightweight Comfort', 'Soft Padded Collar'],
+    startingPrice: '₹359',
     display_order: 2,
     is_active: true,
   },
   {
-    id: 'senior-wing',
-    title: 'Senior Wing',
-    subtitle: 'Classes 9 to 12 (Ages 14-18)',
-    description: 'Formal school shoes, breathable socks shoes, and high-rebound PT trainers for senior students.',
-    badge: 'Senior & Boards',
+    id: 'knitting',
+    title: 'Knitting',
+    subtitle: 'Breathable Knitted & Socks Shoes',
+    description: 'Flexible, breathable knitted school shoes and socks shoes crafted for airy comfort and athletic playground traction.',
+    badge: 'Breathable',
     color: 'from-emerald-600 to-teal-900',
-    href: '/collections/senior-wing',
-    points: ['Assembly Polished Finish', 'Cushioned EVA Footbed', 'Athletic Court Traction'],
-    startingPrice: '₹429',
+    href: '/collections/knitting',
+    points: ['Breathable Knit Upper', 'Cushioned EVA Footbed', 'Flexible Slip-On Fit'],
+    startingPrice: '₹499',
     display_order: 3,
     is_active: true,
   },
 ];
 
 export async function getSchoolLevels(): Promise<SchoolLevelItem[]> {
+  const LEGACY_WING_IDS = new Set(['kindergarten', 'middle-wing', 'senior-wing']);
   // 1. Try Supabase first (source of truth — works across all devices)
   try {
     const { data, error } = await supabase
@@ -3856,28 +3875,34 @@ export async function getSchoolLevels(): Promise<SchoolLevelItem[]> {
       .select('*')
       .order('display_order', { ascending: true });
     if (!error && data && data.length > 0) {
-      const mapped: SchoolLevelItem[] = data.map((row: any) => ({
-        id: row.level_id,
-        title: row.title,
-        subtitle: row.subtitle,
-        badge: row.badge,
-        description: row.description,
-        color: row.color,
-        href: row.href,
-        startingPrice: row.starting_price,
-        points: row.points || [],
-        display_order: row.display_order,
-        is_active: row.is_active,
-      }));
-      setCache(LOCAL_STORAGE_SCHOOL_LEVELS_KEY, mapped);
-      return mapped;
+      const mapped: SchoolLevelItem[] = data
+        .filter((row: any) => !LEGACY_WING_IDS.has(row.level_id))
+        .map((row: any) => ({
+          id: row.level_id,
+          title: row.title,
+          subtitle: row.subtitle,
+          badge: row.badge,
+          description: row.description,
+          color: row.color,
+          href: row.href,
+          startingPrice: row.starting_price,
+          points: row.points || [],
+          display_order: row.display_order,
+          is_active: row.is_active,
+        }));
+      if (mapped.length > 0) {
+        setCache(LOCAL_STORAGE_SCHOOL_LEVELS_KEY, mapped);
+        return mapped;
+      }
     }
   } catch (err) {
     console.warn('getSchoolLevels Supabase fallback:', err);
   }
-  // 2. Fallback to localStorage
-  const levels = getCache<SchoolLevelItem[]>(LOCAL_STORAGE_SCHOOL_LEVELS_KEY, DEFAULT_SCHOOL_LEVELS);
-  return [...levels].sort((a, b) => a.display_order - b.display_order);
+  // 2. Fallback to localStorage (filtering out legacy wing IDs)
+  const levels = getCache<SchoolLevelItem[]>(LOCAL_STORAGE_SCHOOL_LEVELS_KEY, DEFAULT_SCHOOL_LEVELS)
+    .filter((l) => !LEGACY_WING_IDS.has(l.id));
+  const resolved = levels.length > 0 ? levels : DEFAULT_SCHOOL_LEVELS;
+  return [...resolved].sort((a, b) => a.display_order - b.display_order);
 }
 
 export async function saveSchoolLevels(items: SchoolLevelItem[]) {

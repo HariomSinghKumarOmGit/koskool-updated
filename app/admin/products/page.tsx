@@ -61,7 +61,7 @@ import {
   ShippingSettings,
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
-import { Product, ColorVariant } from '@/data/products';
+import { Product, ColorVariant, ProductSpecItem, ProductFaqItem } from '@/data/products';
 import { SavedColor, DEFAULT_SAVED_COLORS, getColorHex, getColorStyle } from '@/data/colors';
 import { uploadToStorage } from '@/lib/supabase';
 
@@ -121,7 +121,7 @@ export default function AdminProductsPage() {
     originalPrice: 699,
     discountPercent: 28,
     gender: 'boys',
-    schoolLevel: ['middle-wing'],
+    schoolLevel: ['velcro'],
     productType: 'school-shoes',
     sizes: ['1', '2', '3', '4', '5'],
     sizePrices: {} as Record<string, number>,
@@ -133,6 +133,9 @@ export default function AdminProductsPage() {
     reviewCount: 100,
     additionalInfo: '',
     shippingInfo: '',
+    specifications: [] as ProductSpecItem[],
+    tradeInfo: [] as ProductSpecItem[],
+    faqs: [] as ProductFaqItem[],
     shippingCharge: null as number | null,
     features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
     images: [],
@@ -403,7 +406,7 @@ export default function AdminProductsPage() {
       originalPrice: 699,
       discountPercent: 28,
       gender: 'boys',
-      schoolLevel: ['middle-wing'],
+      schoolLevel: ['velcro'],
       productType: 'school-shoes',
       sizes: ['1', '2', '3', '4', '5'],
       sizePrices: {},
@@ -415,6 +418,9 @@ export default function AdminProductsPage() {
       reviewCount: 100,
       additionalInfo: '',
       shippingInfo: '',
+      specifications: [],
+      tradeInfo: [],
+      faqs: [],
       shippingCharge: null,
       features: ['Specially engineered for school uniform daily compliance', 'Anti-slip durable rubber outsole'],
       images: ['/images/products/school-shoes-black-dlx.jpg'],
@@ -474,6 +480,9 @@ export default function AdminProductsPage() {
       reviewCount: p.reviewCount ?? 100,
       additionalInfo: p.additionalInfo || '',
       shippingInfo: p.shippingInfo || '',
+      specifications: Array.isArray(p.specifications) ? p.specifications : [],
+      tradeInfo: Array.isArray(p.tradeInfo) ? p.tradeInfo : [],
+      faqs: Array.isArray(p.faqs) ? p.faqs : [],
       shippingCharge:
         p.shippingCharge !== undefined && p.shippingCharge !== null && Number.isFinite(Number(p.shippingCharge))
           ? Number(p.shippingCharge)
@@ -727,6 +736,61 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
     setFormData((prev: any) => ({ ...prev, shippingInfo: tpl }));
   };
 
+  const insertDefaultSpecsTemplate = () => {
+    setFormData((prev: any) => ({
+      ...prev,
+      specifications: [
+        { label: 'Feature', value: 'Breathable' },
+        { label: 'Pattern', value: 'Plain' },
+        { label: 'Product Type', value: 'School shoes' },
+        { label: 'Season', value: 'Any Season' },
+        { label: 'Size', value: 'Standard' },
+        { label: 'Color', value: prev.primaryColour || 'Black' },
+        { label: 'Warranty', value: '6 Months' },
+      ],
+    }));
+  };
+
+  const insertDefaultTradeTemplate = () => {
+    setFormData((prev: any) => ({
+      ...prev,
+      tradeInfo: [
+        { label: 'Minimum Order Quantity', value: '1 Pair (Retail) / 300 Pairs (Bulk)' },
+        { label: 'Supply Ability', value: '1000 Pairs Per Week' },
+        { label: 'Delivery Time', value: '2 - 6 Working Days' },
+      ],
+    }));
+  };
+
+  const insertDefaultFaqsTemplate = () => {
+    const pName = formData.name || 'this footwear';
+    setFormData((prev: any) => ({
+      ...prev,
+      faqs: [
+        {
+          question: `How do I ensure ${pName} fits properly?`,
+          answer:
+            'Use the KOSKOOL Size Chart to measure foot length in cm from heel to longest toe for an ideal daily school fit.',
+        },
+        {
+          question: 'What benefits does the breathable construction provide?',
+          answer:
+            'The breathable build supports better air circulation, keeping feet comfortable across all seasons and long school hours.',
+        },
+        {
+          question: `Where can I purchase ${pName} in bulk or retail?`,
+          answer:
+            'Order directly online for retail, or contact our Bawana Industrial Area, Delhi factory dispatch for school and wholesale orders.',
+        },
+        {
+          question: 'What warranty is included?',
+          answer:
+            'Each pair comes with a 6-month warranty against manufacturing defects plus our 7-day easy size exchange.',
+        },
+      ],
+    }));
+  };
+
   // Automatically link connected colour products reciprocally (2-way / group sync)
   const syncReciprocalColorLinks = async (
     currentId: string,
@@ -834,7 +898,29 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
       formData.shippingCharge === null || formData.shippingCharge === undefined || formData.shippingCharge === ''
         ? null
         : Math.max(0, Number(formData.shippingCharge) || 0);
-    const payload = { ...formData, sizePrices: cleanedSizePrices, shippingCharge: normalizedShippingCharge };
+    const cleanedSpecifications = Array.isArray(formData.specifications)
+      ? formData.specifications
+          .map((s: any) => ({ label: String(s?.label || '').trim(), value: String(s?.value || '').trim() }))
+          .filter((s: any) => s.label || s.value)
+      : [];
+    const cleanedTradeInfo = Array.isArray(formData.tradeInfo)
+      ? formData.tradeInfo
+          .map((t: any) => ({ label: String(t?.label || '').trim(), value: String(t?.value || '').trim() }))
+          .filter((t: any) => t.label || t.value)
+      : [];
+    const cleanedFaqs = Array.isArray(formData.faqs)
+      ? formData.faqs
+          .map((f: any) => ({ question: String(f?.question || '').trim(), answer: String(f?.answer || '').trim() }))
+          .filter((f: any) => f.question && f.answer)
+      : [];
+    const payload = {
+      ...formData,
+      sizePrices: cleanedSizePrices,
+      shippingCharge: normalizedShippingCharge,
+      specifications: cleanedSpecifications,
+      tradeInfo: cleanedTradeInfo,
+      faqs: cleanedFaqs,
+    };
 
     let savedId = editingProduct?.id || '';
     let savedSlug = payload.slug || editingProduct?.slug || '';
@@ -2559,6 +2645,239 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-xs text-navy-950 focus:outline-none"
                     />
                   </div>
+
+                  {/* View Details: Product Specifications */}
+                  <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-navy-950">
+                          Product Specifications (Shown in &ldquo;View Details&rdquo;)
+                        </label>
+                        <p className="text-[10px] text-gray-500">
+                          Leave empty to auto-generate from product fields, or customize rows below.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={insertDefaultSpecsTemplate}
+                          className="text-[10px] font-bold text-brand-600 hover:underline"
+                        >
+                          Insert Default Specs
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              specifications: [...(formData.specifications || []), { label: '', value: '' }],
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-950 text-white text-[10px] font-bold hover:bg-navy-900"
+                        >
+                          <Plus className="w-3 h-3" /> Add Row
+                        </button>
+                      </div>
+                    </div>
+
+                    {(formData.specifications || []).length > 0 && (
+                      <div className="space-y-2">
+                        {(formData.specifications || []).map((spec: ProductSpecItem, idx: number) => (
+                          <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              value={spec.label}
+                              onChange={(e) => {
+                                const next = [...(formData.specifications || [])];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setFormData({ ...formData, specifications: next });
+                              }}
+                              placeholder="Label (e.g. Feature)"
+                              className="col-span-5 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <input
+                              type="text"
+                              value={spec.value}
+                              onChange={(e) => {
+                                const next = [...(formData.specifications || [])];
+                                next[idx] = { ...next[idx], value: e.target.value };
+                                setFormData({ ...formData, specifications: next });
+                              }}
+                              placeholder="Value (e.g. Breathable)"
+                              className="col-span-6 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (formData.specifications || []).filter((_: any, i: number) => i !== idx);
+                                setFormData({ ...formData, specifications: next });
+                              }}
+                              className="col-span-1 text-red-500 hover:text-red-700 flex items-center justify-center p-1"
+                              title="Remove row"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* View Details: Trade Information */}
+                  <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-navy-950">
+                          Trade Information (Shown in &ldquo;View Details&rdquo;)
+                        </label>
+                        <p className="text-[10px] text-gray-500">
+                          MOQ, supply ability, and delivery timeline.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={insertDefaultTradeTemplate}
+                          className="text-[10px] font-bold text-brand-600 hover:underline"
+                        >
+                          Insert Default Trade Info
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              tradeInfo: [...(formData.tradeInfo || []), { label: '', value: '' }],
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-950 text-white text-[10px] font-bold hover:bg-navy-900"
+                        >
+                          <Plus className="w-3 h-3" /> Add Row
+                        </button>
+                      </div>
+                    </div>
+
+                    {(formData.tradeInfo || []).length > 0 && (
+                      <div className="space-y-2">
+                        {(formData.tradeInfo || []).map((item: ProductSpecItem, idx: number) => (
+                          <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              value={item.label}
+                              onChange={(e) => {
+                                const next = [...(formData.tradeInfo || [])];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                setFormData({ ...formData, tradeInfo: next });
+                              }}
+                              placeholder="Label (e.g. Minimum Order Quantity)"
+                              className="col-span-5 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <input
+                              type="text"
+                              value={item.value}
+                              onChange={(e) => {
+                                const next = [...(formData.tradeInfo || [])];
+                                next[idx] = { ...next[idx], value: e.target.value };
+                                setFormData({ ...formData, tradeInfo: next });
+                              }}
+                              placeholder="Value (e.g. 300 Pairs)"
+                              className="col-span-6 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (formData.tradeInfo || []).filter((_: any, i: number) => i !== idx);
+                                setFormData({ ...formData, tradeInfo: next });
+                              }}
+                              className="col-span-1 text-red-500 hover:text-red-700 flex items-center justify-center p-1"
+                              title="Remove row"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Product FAQs */}
+                  <div className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-navy-950">
+                          Product FAQs (Shown in &ldquo;FAQs&rdquo; Accordion)
+                        </label>
+                        <p className="text-[10px] text-gray-500">
+                          Add Q&amp;A pairs for this product. Saved directly to Supabase.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={insertDefaultFaqsTemplate}
+                          className="text-[10px] font-bold text-brand-600 hover:underline"
+                        >
+                          Insert Default FAQs
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData({
+                              ...formData,
+                              faqs: [...(formData.faqs || []), { question: '', answer: '' }],
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-950 text-white text-[10px] font-bold hover:bg-navy-900"
+                        >
+                          <Plus className="w-3 h-3" /> Add FAQ
+                        </button>
+                      </div>
+                    </div>
+
+                    {(formData.faqs || []).length > 0 && (
+                      <div className="space-y-3">
+                        {(formData.faqs || []).map((faq: ProductFaqItem, idx: number) => (
+                          <div key={idx} className="p-3 rounded-xl bg-white border border-gray-200 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-extrabold text-brand-600 uppercase">FAQ #{idx + 1}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = (formData.faqs || []).filter((_: any, i: number) => i !== idx);
+                                  setFormData({ ...formData, faqs: next });
+                                }}
+                                className="text-red-500 hover:text-red-700 text-[10px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3 h-3" /> Remove
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={faq.question}
+                              onChange={(e) => {
+                                const next = [...(formData.faqs || [])];
+                                next[idx] = { ...next[idx], question: e.target.value };
+                                setFormData({ ...formData, faqs: next });
+                              }}
+                              placeholder="Question (e.g. How do I ensure the right fit?)"
+                              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 font-semibold focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <textarea
+                              rows={2}
+                              value={faq.answer}
+                              onChange={(e) => {
+                                const next = [...(formData.faqs || [])];
+                                next[idx] = { ...next[idx], answer: e.target.value };
+                                setFormData({ ...formData, faqs: next });
+                              }}
+                              placeholder="Answer..."
+                              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2569,24 +2888,30 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                   <div className="space-y-3">
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                        School Wing / Level
+                        School Shoes Style &amp; Customised Schools
                       </label>
                       <div className="flex items-center gap-2 flex-wrap">
                         {[
-                          { id: 'kindergarten', label: 'Kindergarten' },
-                          { id: 'middle-wing', label: 'Middle Wing' },
-                          { id: 'senior-wing', label: 'Senior Wing' },
-                        ].map((wing) => {
-                          const isChecked = formData.schoolLevel?.includes(wing.id);
+                          { id: 'laces', label: 'Laces' },
+                          { id: 'velcro', label: 'Velcro' },
+                          { id: 'knitting', label: 'Knitting' },
+                          { id: 'mm-public-school', label: 'MM Public School' },
+                          { id: 'yuvashakti-model-school-sec-rohini', label: 'Yuvashakti Model School Sec Rohini' },
+                          { id: 'yuvashakti-model-school-budh-vihar', label: 'Yuvashakti Model School Budh Vihar' },
+                          { id: 'jaspal-kaur-school', label: 'Jaspal Kaur School' },
+                          { id: 'mata-jai-kaur-school', label: 'Mata Jai Kaur School' },
+                          { id: 'maxfort-dwarka', label: 'Maxfort Dwarka' },
+                        ].map((tag) => {
+                          const isChecked = formData.schoolLevel?.includes(tag.id);
                           return (
                             <button
-                              key={wing.id}
+                              key={tag.id}
                               type="button"
                               onClick={() => {
                                 const current = formData.schoolLevel || [];
-                                const updated = current.includes(wing.id)
-                                  ? current.filter((w: string) => w !== wing.id)
-                                  : [...current, wing.id];
+                                const updated = current.includes(tag.id)
+                                  ? current.filter((w: string) => w !== tag.id)
+                                  : [...current, tag.id];
                                 setFormData({ ...formData, schoolLevel: updated });
                               }}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
@@ -2596,7 +2921,7 @@ Free shipping on orders ₹500 and above. Flat ₹100 delivery fee on orders bel
                               }`}
                             >
                               {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                              <span>{wing.label}</span>
+                              <span>{tag.label}</span>
                             </button>
                           );
                         })}

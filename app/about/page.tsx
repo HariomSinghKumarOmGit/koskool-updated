@@ -74,7 +74,7 @@ export default function AboutPage() {
               <div className="text-white space-y-1">
                 <p className="text-xs font-bold uppercase tracking-wider text-brand-400">Aaao School Chale Hum</p>
                 <h3 className="text-xl font-bold">From First Steps to Board Exams</h3>
-                <p className="text-xs text-gray-300">Dedicated footwear for Kindergarten, Middle Wing, and Senior Wing.</p>
+                <p className="text-xs text-gray-300">Dedicated Laces, Velcro, Knitting, and Customised school footwear.</p>
               </div>
             </div>
           </div>
@@ -123,7 +123,7 @@ export default function AboutPage() {
               </div>
               <h3 className="text-base font-bold text-navy-950">Practical Everyday Use</h3>
               <p className="text-xs text-gray-600 leading-relaxed">
-                Quick-fasten dual velcro for kindergarteners learning self-reliance, and clean-lace oxfords for senior wing students. Easy to clean and polish.
+                Quick-fasten dual velcro, breathable knitting shoes, and clean-lace school shoes built for every student. Easy to clean and polish.
               </p>
             </div>
 
@@ -265,7 +265,7 @@ export default function AboutPage() {
       </section>
 
       {/* Institutional Quotation & Inquiry Form */}
-      <section className="py-12 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="py-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <QuotationInquiryForm />
       </section>
     </div>

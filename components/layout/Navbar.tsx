@@ -15,7 +15,8 @@ import {
   ShoppingBag,
   User,
   Menu,
-  ChevronDown,
+  Plus,
+  Minus,
 } from 'lucide-react';
 
 export default function Navbar() {
@@ -105,11 +106,11 @@ export default function Navbar() {
                     >
                       <span>{item.title}</span>
                       {hasColumns && (
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${
-                            isOpen ? 'rotate-180 text-brand-600' : ''
-                          }`}
-                        />
+                        isOpen ? (
+                          <Minus className="w-3.5 h-3.5 text-brand-600 transition-transform duration-200" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5 text-gray-400 transition-transform duration-200" />
+                        )
                       )}
                     </Link>
 

@@ -22,9 +22,10 @@ export const metadata: Metadata = {
     'sports shoes',
     'PT shoes',
     'fabric shoes',
-    'kindergarten shoes',
-    'middle wing shoes',
-    'senior wing shoes',
+    'laces school shoes',
+    'velcro school shoes',
+    'knitting school shoes',
+    'customised school shoes',
   ],
   authors: [{ name: 'KOSKOOL - Owner Vipul Singla' }],
   icons: {

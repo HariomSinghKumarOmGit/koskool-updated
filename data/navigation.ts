@@ -14,85 +14,82 @@ export interface NavItem {
   title: string;
   href: string;
   isMega?: boolean;
+  hasDropdown?: boolean;
   columns?: NavColumn[];
 }
 
+export const SCHOOL_SHOE_CATEGORIES = [
+  { id: 'laces', title: 'Laces', href: '/collections/laces', badge: 'Lace-Up' },
+  { id: 'velcro', title: 'Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
+  { id: 'knitting', title: 'Knitting', href: '/collections/knitting', badge: 'Breathable' },
+];
+
+export const CUSTOMISED_SCHOOLS = [
+  { id: 'mm-public-school', title: 'MM Public School', href: '/collections/mm-public-school' },
+  { id: 'yuvashakti-model-school-sec-rohini', title: 'Yuvashakti Model School Sec Rohini', href: '/collections/yuvashakti-model-school-sec-rohini' },
+  { id: 'yuvashakti-model-school-budh-vihar', title: 'Yuvashakti Model School Budh Vihar', href: '/collections/yuvashakti-model-school-budh-vihar' },
+  { id: 'jaspal-kaur-school', title: 'Jaspal Kaur School', href: '/collections/jaspal-kaur-school' },
+  { id: 'mata-jai-kaur-school', title: 'Mata Jai Kaur School', href: '/collections/mata-jai-kaur-school' },
+  { id: 'maxfort-dwarka', title: 'Maxfort Dwarka', href: '/collections/maxfort-dwarka' },
+];
+
 export const MAIN_NAVIGATION: NavItem[] = [
-  // 1. BOYS
+  // 1. COMPANY PROFILE
   {
-    title: 'BOYS',
-    href: '/collections/boys',
-    isMega: true,
-    columns: [
-      {
-        heading: 'School Shoes',
-        href: '/collections/boys-school-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/boys-school-shoes-kindergarten', badge: 'Velcro' },
-          { title: 'Middle Wing', href: '/collections/boys-school-shoes-middle-wing', badge: 'Popular' },
-          { title: 'Senior Wing', href: '/collections/boys-school-shoes-senior-wing' },
-        ],
-      },
-      {
-        heading: 'Sports Shoes',
-        href: '/collections/boys-sports-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/boys-sports-shoes-kindergarten' },
-          { title: 'Middle Wing', href: '/collections/boys-sports-shoes-middle-wing', badge: 'PT Approved' },
-          { title: 'Senior Wing', href: '/collections/boys-sports-shoes-senior-wing' },
-        ],
-      },
-      {
-        heading: 'Fabric Shoes',
-        href: '/collections/boys-fabric-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/boys-fabric-shoes-kindergarten' },
-          { title: 'Middle Wing', href: '/collections/boys-fabric-shoes-middle-wing' },
-          { title: 'Senior Wing', href: '/collections/boys-fabric-shoes-senior-wing', badge: 'Drill' },
-        ],
-      },
-    ],
-  },
-
-  // 2. GIRLS
-  {
-    title: 'GIRLS',
-    href: '/collections/girls',
-    isMega: true,
-    columns: [
-      {
-        heading: 'School Shoes',
-        href: '/collections/girls-school-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/girls-school-shoes-kindergarten', badge: 'Mary Jane' },
-          { title: 'Middle Wing', href: '/collections/girls-school-shoes-middle-wing', badge: 'Popular' },
-          { title: 'Senior Wing', href: '/collections/girls-school-shoes-senior-wing' },
-        ],
-      },
-      {
-        heading: 'Sports Shoes',
-        href: '/collections/girls-sports-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/girls-sports-shoes-kindergarten' },
-          { title: 'Middle Wing', href: '/collections/girls-sports-shoes-middle-wing', badge: 'PT Approved' },
-          { title: 'Senior Wing', href: '/collections/girls-sports-shoes-senior-wing' },
-        ],
-      },
-      {
-        heading: 'Fabric Shoes',
-        href: '/collections/girls-fabric-shoes-middle-wing',
-        items: [
-          { title: 'Kindergarten', href: '/collections/girls-fabric-shoes-kindergarten' },
-          { title: 'Middle Wing', href: '/collections/girls-fabric-shoes-middle-wing' },
-          { title: 'Senior Wing', href: '/collections/girls-fabric-shoes-senior-wing' },
-        ],
-      },
-    ],
-  },
-
-  // 3. ABOUT
-  {
-    title: 'ABOUT',
+    title: 'COMPANY PROFILE',
     href: '/about',
+  },
+
+  // 2. OUR PRODUCTS +
+  {
+    title: 'OUR PRODUCTS',
+    href: '/collections/all',
+    isMega: true,
+    hasDropdown: true,
+    columns: [
+      {
+        heading: 'School Shoes',
+        href: '/collections/school-shoes',
+        items: [
+          { title: 'Laces', href: '/collections/laces', badge: 'Lace-Up' },
+          { title: 'Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
+          { title: 'Knitting', href: '/collections/knitting', badge: 'Breathable' },
+        ],
+      },
+      {
+        heading: 'Customised (Particular Schools)',
+        href: '/collections/customised',
+        items: CUSTOMISED_SCHOOLS.map((school) => ({
+          title: school.title,
+          href: school.href,
+        })),
+      },
+    ],
+  },
+
+  // 3. MORE DETAILS +
+  {
+    title: 'MORE DETAILS',
+    href: '/about#factory',
+    hasDropdown: true,
+    columns: [
+      {
+        heading: 'Store & Support',
+        href: '/about#factory',
+        items: [
+          { title: 'Factory & Manufacturing', href: '/about#factory' },
+          { title: 'Track Order', href: '/track-order' },
+          { title: 'Shipping & Delivery', href: '/policies/shipping' },
+          { title: 'Returns & Size Exchange', href: '/policies/refund' },
+          { title: 'FAQs', href: '/policies/faqs' },
+        ],
+      },
+    ],
+  },
+
+  // 4. CONTACT US
+  {
+    title: 'CONTACT US',
+    href: '/contact',
   },
 ];

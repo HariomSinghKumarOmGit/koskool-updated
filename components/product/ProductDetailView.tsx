@@ -19,6 +19,9 @@ import {
   HelpCircle,
   Mail,
   ChevronRight,
+  ChevronDown,
+  FileText,
+  Info,
   ShieldCheck,
   Check,
   Truck,
@@ -94,6 +97,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
   const [quantity, setQuantity] = useState<number>(1);
   const [showSizeModal, setShowSizeModal] = useState<boolean>(false);
   const [addedToCart, setAddedToCart] = useState<boolean>(false);
+  const [openAccordion, setOpenAccordion] = useState<'details' | 'additional' | 'faqs' | null>(null);
   const [activeMobileImg, setActiveMobileImg] = useState<number>(0);
   const [currentUrl, setCurrentUrl] = useState<string>('');
 
@@ -219,6 +223,67 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
   const recommendedProducts = PRODUCTS.filter(
     (p) => p.id !== product.id && (p.gender === product.gender || p.productType === product.productType)
   ).slice(0, 4);
+
+  const productSpecs = React.useMemo(() => {
+    if (product.specifications && product.specifications.length > 0) {
+      return product.specifications.filter((s) => s.label?.trim() || s.value?.trim());
+    }
+    const rows: { label: string; value: string }[] = [];
+    if (product.features?.[0]) rows.push({ label: 'Feature', value: product.features[0] });
+    rows.push({
+      label: 'Product Type',
+      value: (product.productType || 'school-shoes').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+    });
+    if (product.material) rows.push({ label: 'Material', value: product.material });
+    if (product.closureType) rows.push({ label: 'Closure', value: product.closureType });
+    rows.push({ label: 'Season', value: 'Any Season' });
+    rows.push({
+      label: 'Size',
+      value: product.sizes?.length ? `Standard (${product.sizes[0]} - ${product.sizes[product.sizes.length - 1]})` : 'Standard',
+    });
+    rows.push({ label: 'Color', value: selectedColour || product.primaryColour || 'Black' });
+    rows.push({ label: 'Warranty', value: '6 Months' });
+    return rows;
+  }, [product, selectedColour]);
+
+  const productTradeInfo = React.useMemo(() => {
+    if (product.tradeInfo && product.tradeInfo.length > 0) {
+      return product.tradeInfo.filter((t) => t.label?.trim() || t.value?.trim());
+    }
+    return [
+      { label: 'Minimum Order Quantity', value: '1 Pair (Retail) / 100+ Pairs (Institutional)' },
+      { label: 'Supply Ability', value: '1000 Pairs Per Week' },
+      { label: 'Delivery Time', value: '2 - 6 Working Days' },
+    ];
+  }, [product]);
+
+  const productFaqs = React.useMemo(() => {
+    if (product.faqs && product.faqs.length > 0) {
+      return product.faqs.filter((f) => f.question?.trim() && f.answer?.trim());
+    }
+    return [
+      {
+        question: `How do I choose the right size for ${product.name}?`,
+        answer:
+          'Use the Size Chart above the size selector to measure foot length in centimeters from heel to longest toe for an accurate school uniform fit.',
+      },
+      {
+        question: 'What material and build quality does this footwear use?',
+        answer: `${product.material || 'Durable school-grade upper with anti-slip outsole'}, designed for daily school wear, comfort, and playground durability.`,
+      },
+      {
+        question: 'Is bulk or school institutional supply available?',
+        answer:
+          'Yes, KOSKOOL supplies directly from our Bawana Industrial Area, Delhi manufacturing unit for schools, dealers, and bulk uniform orders.',
+      },
+      {
+        question: 'What is the shipping and exchange/warranty policy?',
+        answer:
+          product.shippingInfo ||
+          'Orders typically dispatch quickly with 2 to 6 working days delivery, backed by our 7-day easy exchange policy and quality warranty against manufacturing defects.',
+      },
+    ];
+  }, [product]);
 
   return (
     <div className={`bg-white overflow-x-hidden w-full max-w-full ${isHomePage ? '' : 'min-h-screen'}`}>
@@ -718,6 +783,186 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 <HelpCircle className="w-3.5 h-3.5" />
                 <span>Need help?</span>
               </a>
+            </div>
+
+            {/* 10. Collapsible View Details, Additional Details & FAQs Accordion */}
+            <div className="pt-2 border-t border-b border-gray-200 divide-y divide-gray-200">
+              {/* Row 1: View Details (Specifications & Trade Info) */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setOpenAccordion(openAccordion === 'details' ? null : 'details')}
+                  className="w-full flex items-center justify-between py-3.5 text-left group transition-colors cursor-pointer"
+                  aria-expanded={openAccordion === 'details'}
+                >
+                  <span className="inline-flex items-center gap-2.5 text-sm font-bold text-navy-950 group-hover:text-red-600 transition-colors">
+                    <FileText className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>View Details</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-gray-500 group-hover:text-red-600 transition-transform duration-200 ${
+                      openAccordion === 'details' ? 'rotate-180 text-red-600' : ''
+                    }`}
+                  />
+                </button>
+
+                {openAccordion === 'details' && (
+                  <div className="pb-4 space-y-5 animate-fadeIn">
+                    {/* Specification Table */}
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-navy-950">
+                        {product.name} Specification
+                      </h4>
+                      <div className="rounded-xl border border-gray-200 overflow-hidden">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <tbody className="divide-y divide-gray-200">
+                            {productSpecs.map((spec, idx) => (
+                              <tr key={`${spec.label}-${idx}`}>
+                                <td className="w-2/5 px-3.5 py-2.5 bg-gray-50 text-gray-600 font-semibold border-r border-gray-200">
+                                  {spec.label}
+                                </td>
+                                <td className="w-3/5 px-3.5 py-2.5 bg-white text-navy-950 font-medium">
+                                  {spec.value}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Trade Information Table */}
+                    {productTradeInfo.length > 0 && (
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-navy-950">
+                          {product.name} Trade Information
+                        </h4>
+                        <div className="rounded-xl border border-gray-200 overflow-hidden">
+                          <table className="w-full text-xs text-left border-collapse">
+                            <tbody className="divide-y divide-gray-200">
+                              {productTradeInfo.map((item, idx) => (
+                                <tr key={`${item.label}-${idx}`}>
+                                  <td className="w-2/5 px-3.5 py-2.5 bg-gray-50 text-gray-600 font-semibold border-r border-gray-200">
+                                    {item.label}
+                                  </td>
+                                  <td className="w-3/5 px-3.5 py-2.5 bg-white text-navy-950 font-medium">
+                                    {item.value}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Row 2: Additional Details */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setOpenAccordion(openAccordion === 'additional' ? null : 'additional')}
+                  className="w-full flex items-center justify-between py-3.5 text-left group transition-colors cursor-pointer"
+                  aria-expanded={openAccordion === 'additional'}
+                >
+                  <span className="inline-flex items-center gap-2.5 text-sm font-bold text-navy-950 group-hover:text-red-600 transition-colors">
+                    <Info className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>Additional Details</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-gray-500 group-hover:text-red-600 transition-transform duration-200 ${
+                      openAccordion === 'additional' ? 'rotate-180 text-red-600' : ''
+                    }`}
+                  />
+                </button>
+
+                {openAccordion === 'additional' && (
+                  <div className="pb-4 space-y-3 text-xs text-gray-700 leading-relaxed animate-fadeIn">
+                    <div className="rounded-xl bg-gray-50/70 border border-gray-200 p-4 space-y-3">
+                      <h4 className="text-sm font-extrabold text-navy-950">
+                        About {product.name}
+                      </h4>
+
+                      {product.additionalInfo ? (
+                        <div className="space-y-2.5 whitespace-pre-line text-gray-700">
+                          {product.additionalInfo}
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          <p>
+                            {product.description ||
+                              `Crafted for daily school wear and comfort, ${product.name} delivers durable grip, breathable cushioning, and uniform-compliant styling.`}
+                          </p>
+                          {product.features && product.features.length > 0 && (
+                            <ul className="list-disc pl-4 space-y-1 text-gray-700">
+                              {product.features.map((feat, i) => (
+                                <li key={i}>{feat}</li>
+                              ))}
+                            </ul>
+                          )}
+                          <p className="text-gray-600">
+                            Manufactured by KOSKOOL Footwear, Sector 2, Bawana Industrial Area, Delhi - 110039, India.
+                          </p>
+                        </div>
+                      )}
+
+                      {product.shippingInfo && (
+                        <div className="pt-2.5 border-t border-gray-200 space-y-1">
+                          <h5 className="text-xs font-bold text-navy-950">Shipping &amp; Returns</h5>
+                          <p className="whitespace-pre-line text-gray-600">{product.shippingInfo}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Row 3: FAQs */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setOpenAccordion(openAccordion === 'faqs' ? null : 'faqs')}
+                  className="w-full flex items-center justify-between py-3.5 text-left group transition-colors cursor-pointer"
+                  aria-expanded={openAccordion === 'faqs'}
+                >
+                  <span className="inline-flex items-center gap-2.5 text-sm font-bold text-navy-950 group-hover:text-red-600 transition-colors">
+                    <HelpCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>FAQs</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-gray-500 group-hover:text-red-600 transition-transform duration-200 ${
+                      openAccordion === 'faqs' ? 'rotate-180 text-red-600' : ''
+                    }`}
+                  />
+                </button>
+
+                {openAccordion === 'faqs' && (
+                  <div className="pb-4 space-y-3 animate-fadeIn">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-navy-950">
+                      FAQs of {product.name}
+                    </h4>
+                    <div className="space-y-2.5">
+                      {productFaqs.map((faq, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-gray-200 bg-gray-50/60 p-3.5 space-y-1 text-xs"
+                        >
+                          <p className="font-bold text-navy-950">
+                            <span className="text-red-600 mr-1">Q:</span>
+                            {faq.question}
+                          </p>
+                          <p className="text-gray-700 leading-relaxed">
+                            <span className="font-bold text-navy-950 mr-1">A:</span>
+                            {faq.answer}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
           </div>

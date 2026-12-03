@@ -3,7 +3,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Product } from '@/data/products';
+import {
+  Product,
+  SHOE_STYLE_OPTIONS,
+  CUSTOMISED_SCHOOL_OPTIONS,
+  matchesShoeStyle,
+  matchesCustomisedSchool,
+} from '@/data/products';
 import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
 import { getCategories, Category } from '@/services/api';
 import {
@@ -24,7 +30,8 @@ export interface CategoryTemplateProps {
   allCatalogProducts?: Product[];
   initialGender?: string;
   initialProductType?: string;
-  initialSchoolLevel?: string;
+  initialShoeStyle?: string;
+  initialCustomSchool?: string;
   showBanner?: boolean;
   isLoading?: boolean;
 }
@@ -38,7 +45,8 @@ export default function CategoryTemplate({
   allCatalogProducts,
   initialGender,
   initialProductType,
-  initialSchoolLevel,
+  initialShoeStyle,
+  initialCustomSchool,
   showBanner = true,
   isLoading = false,
 }: CategoryTemplateProps) {
@@ -62,8 +70,12 @@ export default function CategoryTemplate({
     if (initialProductType) return [initialProductType];
     return [];
   });
-  const [selectedSchoolLevels, setSelectedSchoolLevels] = useState<string[]>(() => {
-    if (initialSchoolLevel) return [initialSchoolLevel];
+  const [selectedShoeStyles, setSelectedShoeStyles] = useState<string[]>(() => {
+    if (initialShoeStyle) return [initialShoeStyle];
+    return [];
+  });
+  const [selectedCustomSchools, setSelectedCustomSchools] = useState<string[]>(() => {
+    if (initialCustomSchool) return [initialCustomSchool];
     return [];
   });
   const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
@@ -73,7 +85,8 @@ export default function CategoryTemplate({
   const [accordionState, setAccordionState] = useState<{ [key: string]: boolean }>({
     gender: true,
     category: true,
-    schoolLevel: true,
+    shoeStyle: true,
+    customSchools: true,
     size: true,
     colour: true,
     price: true,
@@ -237,38 +250,32 @@ export default function CategoryTemplate({
       .filter((item) => item.count > 0 || selectedProductTypes.includes(item.id) || dynamicCategories.some((c) => c.slug === item.id && c.is_active !== false));
   }, [masterProducts, selectedGenders, selectedProductTypes, dynamicCategories]);
 
-  // School Wing options with counts
-  const schoolWingOptions = useMemo(() => {
-    const counts: Record<string, number> = {
-      kindergarten: 0,
-      'middle-wing': 0,
-      'senior-wing': 0,
-    };
-
-    masterProducts.forEach((p) => {
-      if (selectedGenders.length > 0) {
-        const matchesGender = selectedGenders.some((g) => {
-          if (g === 'boys') return p.gender === 'boys' || p.gender === 'unisex';
-          if (g === 'girls') return p.gender === 'girls' || p.gender === 'unisex';
-          if (g === 'kids') return p.gender === 'kids' || p.gender === 'unisex';
-          return p.gender === g;
-        });
-        if (!matchesGender) return;
-      }
-
-      if (p.schoolLevel) {
-        p.schoolLevel.forEach((lvl) => {
-          counts[lvl] = (counts[lvl] || 0) + 1;
-        });
-      }
+  // School Shoes Style options (Laces, Velcro, Knitting) with counts
+  const shoeStyleOptions = useMemo(() => {
+    return SHOE_STYLE_OPTIONS.map((style) => {
+      const count = masterProducts.filter((p) => {
+        if (selectedGenders.length > 0) {
+          const matchesGender = selectedGenders.some((g) => {
+            if (g === 'boys') return p.gender === 'boys' || p.gender === 'unisex';
+            if (g === 'girls') return p.gender === 'girls' || p.gender === 'unisex';
+            if (g === 'kids') return p.gender === 'kids' || p.gender === 'unisex';
+            return p.gender === g;
+          });
+          if (!matchesGender) return false;
+        }
+        return matchesShoeStyle(p, style.id);
+      }).length;
+      return { id: style.id, label: style.label, count };
     });
+  }, [masterProducts, selectedGenders]);
 
-    return [
-      { id: 'kindergarten', label: 'Kindergarten', count: counts['kindergarten'] || 0 },
-      { id: 'middle-wing', label: 'Middle Wing', count: counts['middle-wing'] || 0 },
-      { id: 'senior-wing', label: 'Senior Wing', count: counts['senior-wing'] || 0 },
-    ].filter((item) => item.count > 0 || selectedSchoolLevels.includes(item.id));
-  }, [masterProducts, selectedGenders, selectedSchoolLevels]);
+  // Customised Particular Schools options with counts
+  const customSchoolOptions = useMemo(() => {
+    return CUSTOMISED_SCHOOL_OPTIONS.map((school) => {
+      const count = masterProducts.filter((p) => matchesCustomisedSchool(p, school.id)).length;
+      return { id: school.id, label: school.label, count };
+    });
+  }, [masterProducts]);
 
   // Dynamically compute subcategories with accurate live counts
   const subcategories = useMemo(() => {
@@ -313,24 +320,6 @@ export default function CategoryTemplate({
     Object.entries(counts).forEach(([label, count]) => {
       list.push({ id: label, label, count });
     });
-
-    // If only 1 category exists, sub-divide by school wing if available
-    if (list.length <= 2) {
-      const wingCounts: Record<string, number> = {};
-      relevantPool.forEach((p) => {
-        p.schoolLevel?.forEach((lvl) => {
-          const formatted = lvl.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-          wingCounts[formatted] = (wingCounts[formatted] || 0) + 1;
-        });
-      });
-      if (Object.keys(wingCounts).length > 1) {
-        const wingList = [{ id: 'all', label: 'All Items', count: relevantPool.length }];
-        Object.entries(wingCounts).forEach(([label, count]) => {
-          wingList.push({ id: label, label, count });
-        });
-        return wingList;
-      }
-    }
 
     return list;
   }, [masterProducts, selectedGenders, dynamicCategories]);
@@ -514,10 +503,24 @@ export default function CategoryTemplate({
           if (!matchType) return false;
         }
 
-        // School level / wing filter
-        if (selectedSchoolLevels.length > 0) {
-          const matchLevel = p.schoolLevel?.some((lvl) => selectedSchoolLevels.includes(lvl));
-          if (!matchLevel) return false;
+        // Shoe Style filter (Laces, Velcro, Knitting)
+        if (selectedShoeStyles.length > 0) {
+          const matchStyle = selectedShoeStyles.some((styleId) => matchesShoeStyle(p, styleId));
+          if (!matchStyle) return false;
+        }
+
+        // Customised School filter
+        if (selectedCustomSchools.length > 0) {
+          const matchSchool = selectedCustomSchools.some((schoolId) => {
+            if (schoolId === 'customised') {
+              return (
+                p.productType === 'customised' ||
+                CUSTOMISED_SCHOOL_OPTIONS.some((s) => matchesCustomisedSchool(p, s.id))
+              );
+            }
+            return matchesCustomisedSchool(p, schoolId);
+          });
+          if (!matchSchool) return false;
         }
 
         // Subcategory tab filter
@@ -541,12 +544,7 @@ export default function CategoryTemplate({
             (activeSubcategory === 'Accessories' && p.productType === 'accessories') ||
             (p.subcategory === activeSubcategory);
 
-          const wingMatch = p.schoolLevel?.some((lvl) => {
-            const formatted = lvl.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-            return formatted.toLowerCase() === activeSubcategory.toLowerCase();
-          });
-
-          if (!typeMatch && !wingMatch) {
+          if (!typeMatch) {
             return false;
           }
         }
@@ -596,7 +594,8 @@ export default function CategoryTemplate({
     masterProducts,
     selectedGenders,
     selectedProductTypes,
-    selectedSchoolLevels,
+    selectedShoeStyles,
+    selectedCustomSchools,
     activeSubcategory,
     selectedSizes,
     selectedColours,
@@ -608,7 +607,8 @@ export default function CategoryTemplate({
   const activeFiltersCount =
     selectedGenders.length +
     selectedProductTypes.length +
-    selectedSchoolLevels.length +
+    selectedShoeStyles.length +
+    selectedCustomSchools.length +
     selectedSizes.length +
     selectedColours.length +
     (priceMax < maxCollectionPrice || priceMin > minCollectionPrice ? 1 : 0) +
@@ -626,9 +626,15 @@ export default function CategoryTemplate({
     );
   };
 
-  const toggleSchoolLevel = (lvlId: string) => {
-    setSelectedSchoolLevels((prev) =>
-      prev.includes(lvlId) ? prev.filter((lvl) => lvl !== lvlId) : [...prev, lvlId]
+  const toggleShoeStyle = (styleId: string) => {
+    setSelectedShoeStyles((prev) =>
+      prev.includes(styleId) ? prev.filter((s) => s !== styleId) : [...prev, styleId]
+    );
+  };
+
+  const toggleCustomSchool = (schoolId: string) => {
+    setSelectedCustomSchools((prev) =>
+      prev.includes(schoolId) ? prev.filter((s) => s !== schoolId) : [...prev, schoolId]
     );
   };
 
@@ -647,7 +653,8 @@ export default function CategoryTemplate({
   const resetAllFilters = () => {
     setSelectedGenders([]);
     setSelectedProductTypes([]);
-    setSelectedSchoolLevels([]);
+    setSelectedShoeStyles([]);
+    setSelectedCustomSchools([]);
     setSelectedSizes([]);
     setSelectedColours([]);
     setPriceMin(minCollectionPrice);
@@ -906,60 +913,111 @@ export default function CategoryTemplate({
                 </div>
               )}
 
-              {/* Section 2: School Wing / Level */}
-              {schoolWingOptions.length > 0 && (
-                <div className="border-t border-gray-100 pt-4 space-y-3">
-                  <button
-                    onClick={() => toggleAccordion('schoolLevel')}
-                    className="w-full flex items-center justify-between text-left font-bold text-sm text-gray-900"
-                  >
-                    <span>School Wing</span>
-                    {accordionState.schoolLevel ? (
-                      <ChevronUp className="w-4 h-4 text-gray-500" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-gray-500" />
-                    )}
-                  </button>
+              {/* Section 2: School Shoes (Laces, Velcro, Knitting) */}
+              <div className="border-t border-gray-100 pt-4 space-y-3">
+                <button
+                  onClick={() => toggleAccordion('shoeStyle')}
+                  className="w-full flex items-center justify-between text-left font-bold text-sm text-gray-900"
+                >
+                  <span>School Shoes</span>
+                  {accordionState.shoeStyle ? (
+                    <ChevronUp className="w-4 h-4 text-gray-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-gray-500" />
+                  )}
+                </button>
 
-                  {accordionState.schoolLevel && (
-                    <div className="space-y-2 pt-1">
-                      {schoolWingOptions.map((wing) => {
-                        const isChecked = selectedSchoolLevels.includes(wing.id);
-                        return (
-                          <button
-                            key={wing.id}
-                            type="button"
-                            onClick={() => toggleSchoolLevel(wing.id)}
-                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition ${
-                              isChecked
-                                ? 'bg-black text-white border-black shadow-sm'
-                                : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2">
-                              <div
-                                className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
-                                  isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
-                                }`}
-                              >
-                                {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                              </div>
-                              <span>{wing.label}</span>
-                            </div>
-                            <span
-                              className={`text-[10px] ${
-                                isChecked ? 'text-gray-300' : 'text-gray-400'
+                {accordionState.shoeStyle && (
+                  <div className="space-y-2 pt-1">
+                    {shoeStyleOptions.map((style) => {
+                      const isChecked = selectedShoeStyles.includes(style.id);
+                      return (
+                        <button
+                          key={style.id}
+                          type="button"
+                          onClick={() => toggleShoeStyle(style.id)}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                            isChecked
+                              ? 'bg-black text-white border-black shadow-sm'
+                              : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
+                                isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
                               }`}
                             >
-                              ({wing.count})
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                              {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                            </div>
+                            <span>{style.label}</span>
+                          </div>
+                          <span
+                            className={`text-[10px] ${
+                              isChecked ? 'text-gray-300' : 'text-gray-400'
+                            }`}
+                          >
+                            ({style.count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section 2B: Customised (Particular Schools) */}
+              <div className="border-t border-gray-100 pt-4 space-y-3">
+                <button
+                  onClick={() => toggleAccordion('customSchools')}
+                  className="w-full flex items-center justify-between text-left font-bold text-sm text-gray-900"
+                >
+                  <span>Customised</span>
+                  {accordionState.customSchools ? (
+                    <ChevronUp className="w-4 h-4 text-gray-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-gray-500" />
                   )}
-                </div>
-              )}
+                </button>
+
+                {accordionState.customSchools && (
+                  <div className="space-y-2 pt-1">
+                    {customSchoolOptions.map((school) => {
+                      const isChecked = selectedCustomSchools.includes(school.id);
+                      return (
+                        <button
+                          key={school.id}
+                          type="button"
+                          onClick={() => toggleCustomSchool(school.id)}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border transition text-left ${
+                            isChecked
+                              ? 'bg-black text-white border-black shadow-sm'
+                              : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div
+                              className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                                isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
+                              }`}
+                            >
+                              {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                            </div>
+                            <span className="truncate">{school.label}</span>
+                          </div>
+                          <span
+                            className={`text-[10px] shrink-0 ml-1 ${
+                              isChecked ? 'text-gray-300' : 'text-gray-400'
+                            }`}
+                          >
+                            ({school.count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               {/* Section 3: Size */}
               {sizeCounts.length > 0 && (
@@ -1322,56 +1380,103 @@ export default function CategoryTemplate({
             </div>
           )}
 
-          {/* Section 2: School Wing / Level */}
-          {schoolWingOptions.length > 0 && (
-            <div className="border-t border-gray-100 pt-4">
-              <button
-                onClick={() => toggleAccordion('schoolLevel')}
-                className="w-full flex items-center justify-between text-left font-bold text-base text-gray-900 pb-3"
-              >
-                <span>School Wing</span>
-                {accordionState.schoolLevel ? (
-                  <ChevronUp className="w-5 h-5 text-gray-600" />
-                ) : (
-                  <ChevronDown className="w-5 h-5 text-gray-600" />
-                )}
-              </button>
-
-              {accordionState.schoolLevel && (
-                <div className="space-y-2 pt-1">
-                  {schoolWingOptions.map((wing) => {
-                    const isChecked = selectedSchoolLevels.includes(wing.id);
-                    return (
-                      <button
-                        key={wing.id}
-                        type="button"
-                        onClick={() => toggleSchoolLevel(wing.id)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition ${
-                          isChecked
-                            ? 'bg-black text-white border-black shadow-sm'
-                            : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <div
-                            className={`w-4 h-4 rounded border flex items-center justify-center ${
-                              isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
-                            }`}
-                          >
-                            {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                          </div>
-                          <span>{wing.label}</span>
-                        </div>
-                        <span className={`text-[11px] ${isChecked ? 'text-gray-300' : 'text-gray-400'}`}>
-                          ({wing.count})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+          {/* Section 2: School Shoes (Laces, Velcro, Knitting) */}
+          <div className="border-t border-gray-100 pt-4">
+            <button
+              onClick={() => toggleAccordion('shoeStyle')}
+              className="w-full flex items-center justify-between text-left font-bold text-base text-gray-900 pb-3"
+            >
+              <span>School Shoes</span>
+              {accordionState.shoeStyle ? (
+                <ChevronUp className="w-5 h-5 text-gray-600" />
+              ) : (
+                <ChevronDown className="w-5 h-5 text-gray-600" />
               )}
-            </div>
-          )}
+            </button>
+
+            {accordionState.shoeStyle && (
+              <div className="space-y-2 pt-1">
+                {shoeStyleOptions.map((style) => {
+                  const isChecked = selectedShoeStyles.includes(style.id);
+                  return (
+                    <button
+                      key={style.id}
+                      type="button"
+                      onClick={() => toggleShoeStyle(style.id)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition ${
+                        isChecked
+                          ? 'bg-black text-white border-black shadow-sm'
+                          : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`w-4 h-4 rounded border flex items-center justify-center ${
+                            isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                        </div>
+                        <span>{style.label}</span>
+                      </div>
+                      <span className={`text-[11px] ${isChecked ? 'text-gray-300' : 'text-gray-400'}`}>
+                        ({style.count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Section 2B: Customised (Particular Schools) */}
+          <div className="border-t border-gray-100 pt-4">
+            <button
+              onClick={() => toggleAccordion('customSchools')}
+              className="w-full flex items-center justify-between text-left font-bold text-base text-gray-900 pb-3"
+            >
+              <span>Customised</span>
+              {accordionState.customSchools ? (
+                <ChevronUp className="w-5 h-5 text-gray-600" />
+              ) : (
+                <ChevronDown className="w-5 h-5 text-gray-600" />
+              )}
+            </button>
+
+            {accordionState.customSchools && (
+              <div className="space-y-2 pt-1">
+                {customSchoolOptions.map((school) => {
+                  const isChecked = selectedCustomSchools.includes(school.id);
+                  return (
+                    <button
+                      key={school.id}
+                      type="button"
+                      onClick={() => toggleCustomSchool(school.id)}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold border transition text-left ${
+                        isChecked
+                          ? 'bg-black text-white border-black shadow-sm'
+                          : 'bg-gray-50 text-gray-800 border-gray-200 hover:border-gray-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                            isChecked ? 'bg-white text-black border-white' : 'border-gray-400 bg-white'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                        </div>
+                        <span className="truncate">{school.label}</span>
+                      </div>
+                      <span className={`text-[11px] shrink-0 ml-1 ${isChecked ? 'text-gray-300' : 'text-gray-400'}`}>
+                        ({school.count})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Section 3: Size */}
           {sizeCounts.length > 0 && (

@@ -64,13 +64,13 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
   if (!isOpen) return null;
 
   const quickSearches = [
-    'Boys School Shoes',
+    'School Shoes',
     'White PT Shoes',
-    'Mary Jane Girls',
-    'Kindergarten Velcro',
-    'Senior Wing Oxford',
+    'Velcro Shoes',
+    'Laces Shoes',
+    'Knitting Socks Shoes',
     'Black School Shoes',
-    'Fabric Drill Shoes',
+    'MM Public School',
   ];
 
   return (
@@ -126,35 +126,35 @@ export default function SearchModal({ isOpen, onClose }: SearchModalProps) {
                 ))}
               </div>
 
-              {/* Quick links to wings */}
+              {/* Quick links to categories */}
               <div className="pt-4 border-t border-gray-100">
                 <div className="text-xs font-bold uppercase tracking-wider text-gray-400 px-1 mb-2">
-                  Shop by School Wing
+                  Shop School Shoes
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <Link
-                    href="/collections/kindergarten"
+                    href="/collections/laces"
                     onClick={onClose}
                     className="p-3 rounded-xl bg-orange-50/50 border border-orange-100 text-center hover:border-orange-300 transition"
                   >
-                    <span className="block font-bold text-xs text-navy-900">Kindergarten</span>
-                    <span className="text-[10px] text-gray-500">Nursery &amp; KG</span>
+                    <span className="block font-bold text-xs text-navy-900">Laces</span>
+                    <span className="text-[10px] text-gray-500">Classic Lace-Up</span>
                   </Link>
                   <Link
-                    href="/collections/middle-wing"
+                    href="/collections/velcro"
                     onClick={onClose}
                     className="p-3 rounded-xl bg-blue-50/50 border border-blue-100 text-center hover:border-blue-300 transition"
                   >
-                    <span className="block font-bold text-xs text-navy-900">Middle Wing</span>
-                    <span className="text-[10px] text-gray-500">Classes 1 - 8</span>
+                    <span className="block font-bold text-xs text-navy-900">Velcro</span>
+                    <span className="text-[10px] text-gray-500">Easy Strap</span>
                   </Link>
                   <Link
-                    href="/collections/senior-wing"
+                    href="/collections/knitting"
                     onClick={onClose}
                     className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-100 text-center hover:border-emerald-300 transition"
                   >
-                    <span className="block font-bold text-xs text-navy-900">Senior Wing</span>
-                    <span className="text-[10px] text-gray-500">Classes 9 - 12</span>
+                    <span className="block font-bold text-xs text-navy-900">Knitting</span>
+                    <span className="text-[10px] text-gray-500">Breathable Knit</span>
                   </Link>
                 </div>
               </div>

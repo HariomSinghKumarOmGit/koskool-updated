@@ -113,19 +113,16 @@ export default function ProductCard({ product }: ProductCardProps) {
       {/* Product Information */}
       <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between space-y-2.5">
         <div>
-          {/* Wings & Category Tags */}
+          {/* Gender & Closure/Style Tags */}
           <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
             <span className="text-[9px] sm:text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md bg-gray-100 text-gray-700">
               {product.gender}
             </span>
-            {product.schoolLevel.slice(0, 1).map((lvl) => (
-              <span
-                key={lvl}
-                className="text-[9px] sm:text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 capitalize"
-              >
-                {lvl.replace('-', ' ')}
+            {product.closureType && (
+              <span className="text-[9px] sm:text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 capitalize">
+                {product.closureType}
               </span>
-            ))}
+            )}
           </div>
 
           {/* Product Name */}
