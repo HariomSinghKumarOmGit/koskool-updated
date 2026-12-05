@@ -118,7 +118,7 @@ export default function CollectionPage() {
     ? currentCollectionProducts
     : allProducts.filter((p) => p.productType === slug || p.gender === slug || (p as any).category === slug);
 
-  const displayTitle = dynamicCategory?.title || collectionInfo.title;
+  const displayTitle = (dynamicCategory?.title || collectionInfo.title).replace(/school\s+uniform\s+shoes/gi, 'School Shoes');
   const displaySubtitle = dynamicCategory?.subtitle || collectionInfo.subtitle;
   const displayBadge = dynamicCategory?.badge || 'Official KOSKOOL';
 

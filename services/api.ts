@@ -1618,7 +1618,12 @@ export async function getCategories(): Promise<Category[]> {
       });
 
       formatted.sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0));
-      const filteredCats = formatted.filter((c) => !['bags', 'accessories', 'sandals'].includes(c.slug));
+      const filteredCats = formatted
+        .filter((c) => !['bags', 'accessories', 'sandals'].includes(c.slug) && !/(accessor|bag|backpack)/i.test(c.slug))
+        .map((c) => ({
+          ...c,
+          name: c.name ? c.name.replace(/school\s+uniform\s+shoes/gi, 'School Shoes') : c.name,
+        }));
       setCache(LOCAL_STORAGE_CATEGORIES_KEY, filteredCats);
       return filteredCats;
     }
@@ -1626,9 +1631,12 @@ export async function getCategories(): Promise<Category[]> {
     console.warn('Supabase getCategories error:', err);
   }
 
-  return getCache<Category[]>(LOCAL_STORAGE_CATEGORIES_KEY, DEFAULT_CATEGORIES).filter(
-    (c) => !['bags', 'accessories', 'sandals'].includes(c.slug)
-  );
+  return getCache<Category[]>(LOCAL_STORAGE_CATEGORIES_KEY, DEFAULT_CATEGORIES)
+    .filter((c) => !['bags', 'accessories', 'sandals'].includes(c.slug) && !/(accessor|bag|backpack)/i.test(c.slug))
+    .map((c) => ({
+      ...c,
+      name: c.name ? c.name.replace(/school\s+uniform\s+shoes/gi, 'School Shoes') : c.name,
+    }));
 }
 
 export async function createCategory(cat: Partial<Category>) {
@@ -3969,19 +3977,21 @@ export async function getFootwearCategories(): Promise<FootwearCategoryCard[]> {
       .select('*')
       .order('display_order', { ascending: true });
     if (!error && data && data.length > 0) {
-      const mapped: FootwearCategoryCard[] = data.map((row: any) => ({
-        id: row.category_id,
-        title: row.title,
-        subtitle: row.subtitle,
-        image: row.image,
-        tag: row.tag,
-        href: row.href,
-        features: row.features || [],
-        startingPrice: row.starting_price,
-        display_order: row.display_order,
-        is_active: row.is_active,
-        show_on_homepage: row.show_on_homepage,
-      }));
+      const mapped: FootwearCategoryCard[] = data
+        .filter((row: any) => !/(accessor|bag|backpack)/i.test(String(row.category_id || '') + String(row.href || '')))
+        .map((row: any) => ({
+          id: row.category_id,
+          title: String(row.title || '').replace(/school\s+uniform\s+shoes/gi, 'School Shoes'),
+          subtitle: row.subtitle,
+          image: row.image,
+          tag: row.tag,
+          href: row.href,
+          features: row.features || [],
+          startingPrice: row.starting_price,
+          display_order: row.display_order,
+          is_active: row.is_active,
+          show_on_homepage: row.show_on_homepage,
+        }));
       setCache(LOCAL_STORAGE_FOOTWEAR_CATEGORIES_KEY, mapped);
       return mapped;
     }
