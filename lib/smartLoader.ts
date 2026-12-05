@@ -12,7 +12,7 @@
  *    existing Supabase cache layer (3-min TTL already in api.ts).
  *
  * Gender-aware unloading:
- *  boys  page → keep boys,  unload girls / kids / accessories
+ *  boys  page → keep boys,  unload girls / kids
  *  girls page → keep girls, unload boys  / kids
  *  kids  page → keep kids,  unload boys  / girls
  *  home        → keep only preview (first image) products
@@ -23,8 +23,6 @@ export type PageContext =
   | 'boys'
   | 'girls'
   | 'kids'
-  | 'bags'
-  | 'accessories'
   | 'product'
   | 'cart'
   | 'other';
@@ -40,8 +38,6 @@ const CONTEXT_CACHE_KEYS: Record<PageContext, string[]> = {
   boys: ['preview_all_boys_12', 'koskool_products_cache'],
   girls: ['preview_all_girls_12', 'koskool_products_cache'],
   kids: ['preview_all_kids_12', 'koskool_products_cache'],
-  bags: ['preview_all_bags_8'],
-  accessories: ['preview_all_accessories_8'],
   product: ['koskool_products_cache'],
   cart: [],
   other: [],
@@ -123,8 +119,6 @@ export function deriveContext(pathname: string): PageContext {
   if (pathname.includes('/boys')) return 'boys';
   if (pathname.includes('/girls')) return 'girls';
   if (pathname.includes('/kids')) return 'kids';
-  if (pathname.includes('/bags')) return 'bags';
-  if (pathname.includes('/accessories')) return 'accessories';
   return 'other';
 }
 

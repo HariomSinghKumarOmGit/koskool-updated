@@ -53,7 +53,7 @@ function SearchContent() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search school shoes, sports trainers, backpacks, bottles..."
+            placeholder="Search school shoes, velcro shoes, laces, knitting shoes..."
             className="w-full bg-gray-50 border border-gray-200 rounded-full pl-12 pr-4 py-3.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#f05a50]"
           />
         </div>

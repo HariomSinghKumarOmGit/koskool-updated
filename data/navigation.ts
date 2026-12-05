@@ -19,7 +19,7 @@ export interface NavItem {
 }
 
 export const SCHOOL_SHOE_CATEGORIES = [
-  { id: 'school-uniform-shoes', title: 'School Uniform Shoes', href: '/collections/school-shoes', badge: 'Uniform' },
+  { id: 'school-shoes', title: 'School Shoes', href: '/collections/school-shoes', badge: 'Classic' },
   { id: 'velcro', title: 'Gola Velcro', href: '/collections/velcro', badge: 'Easy Strap' },
   { id: 'laces', title: 'Gola Laces', href: '/collections/laces', badge: 'Lace-Up' },
   { id: 'knitting', title: 'Knitting', href: '/collections/knitting', badge: 'Breathable' },

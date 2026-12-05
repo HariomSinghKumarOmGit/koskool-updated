@@ -40,7 +40,7 @@ const PROFILE_NAV_LINKS = [
 
 const CATEGORY_CARDS = [
   {
-    title: 'School Uniform Shoes',
+    title: 'School Shoes',
     subtitle: 'CBSE & ICSE Compliant',
     href: '/collections/school-shoes',
     image: '/images/banners/hb1-desktop.jpg',
@@ -97,7 +97,7 @@ const FACTSHEET_SECTIONS = [
       {
         label: 'Core Product Range',
         list: [
-          'School Uniform Shoes',
+          'School Shoes',
           'Gola Velcro Shoes',
           'Gola Laces Shoes',
           'Knitting School Shoes',
@@ -163,7 +163,7 @@ const FEATURED_REVIEWS = [
     name: 'Sunita Mehra',
     location: 'Rohini, New Delhi',
     meta: "Mother of Aarav (Class 5) · St. Xavier's Sr. Sec. School",
-    product: 'School Uniform Shoes',
+    product: 'School Shoes',
     quote:
       'The scuff-resistant black shoes have lasted an entire school term without peeling at the toe. The velcro grip is strong and saves morning assembly hassle.',
   },
@@ -385,7 +385,7 @@ export default function AboutPage() {
                   We, <strong className="text-navy-950">KOSKOOL Footwear</strong>, are a dedicated Indian{' '}
                   <strong className="text-navy-950">manufacturer</strong> appreciated and trusted for crafting a wide range of{' '}
                   <strong className="text-navy-950">
-                    School Uniform Shoes, Gola Velcro Shoes, Gola Laces Shoes, Knitting Shoes, and Customised School Footwear
+                    School Shoes, Gola Velcro Shoes, Gola Laces Shoes, Knitting Shoes, and Customised School Footwear
                   </strong>
                   . Every pair is engineered from the ground up for growing anatomical arches—combining high-grade scuff-resistant uppers, high-rebound EVA footbeds, and modern molding &amp; vulcanization machinery.
                 </p>

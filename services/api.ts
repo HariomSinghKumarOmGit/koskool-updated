@@ -1007,14 +1007,12 @@ export async function getCollectionProducts(slug: string, options?: { limit?: nu
 
     if (slug === 'boys' || slug === 'girls' || slug === 'kids' || slug === 'unisex') {
       query = query.eq('gender', slug);
-    } else if (['school-shoes', 'sports-shoes', 'fabric-shoes', 'customised', 'bags', 'accessories'].includes(slug)) {
+    } else if (['school-shoes', 'sports-shoes', 'fabric-shoes', 'customised'].includes(slug)) {
       query = query.eq('product_type', slug);
     } else if (['laces', 'velcro', 'knitting'].includes(slug)) {
       query = query.contains('school_level', [slug]);
-    } else if (slug.includes('accessories')) {
-      query = query.eq('product_type', 'accessories');
-    } else if (slug.includes('bag')) {
-      query = query.eq('product_type', 'bags');
+    } else if (/(accessor|bag|backpack)/i.test(slug)) {
+      query = query.eq('product_type', 'school-shoes');
     }
 
     query = query.order('display_order', { ascending: true }).order('created_at', { ascending: false }).range(offset, offset + limit - 1);
@@ -4202,12 +4200,15 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   },
 ];
 
-const LEGACY_WING_TEXT_RE = /\b(kindergarten|kinder|middle\s*wing|senior\s*wing|senior\s*&\s*middle\s*wing)\b/i;
-const LEGACY_WING_LINK_RE = /\/collections\/(kindergarten|middle-wing|senior-wing)\b/i;
+const LEGACY_WING_TEXT_RE = /\b(kindergarten|kinder|middle\s*wing|senior\s*wing|senior\s*&\s*middle\s*wing|school\s*uniform\s*shoes?)\b/i;
+const LEGACY_WING_LINK_RE = /\/collections\/(kindergarten|middle-wing|senior-wing|[a-z0-9-]*(accessor|bag|backpack)[a-z0-9-]*)\b/i;
+const LEGACY_NON_SHOE_TEXT_RE = /\b(accessories|accessory|bags?|backpacks?)\b/i;
 
 function sanitizeHeroSlide(slide: HeroSlide): HeroSlide {
   const isLegacyRef = (text?: string, link?: string) =>
-    LEGACY_WING_TEXT_RE.test(text || '') || LEGACY_WING_LINK_RE.test(link || '');
+    LEGACY_WING_TEXT_RE.test(text || '') ||
+    LEGACY_NON_SHOE_TEXT_RE.test(text || '') ||
+    LEGACY_WING_LINK_RE.test(link || '');
 
   const primaryLegacy = isLegacyRef(slide.primaryCtaText, slide.primaryCtaLink);
   const secondaryLegacy = isLegacyRef(slide.secondaryCtaText, slide.secondaryCtaLink);

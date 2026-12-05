@@ -35,7 +35,7 @@ export default function SchoolTrustReviews() {
       student: 'Father of Ananya (Class 2)',
       rating: 5,
       review:
-        'Ordered the PT white trainers and water bottle bundle. The honeycomb sole has incredible grip on the basketball court and drill grounds.',
+        'Ordered the PT white trainers and school shoes directly from the factory. The honeycomb sole has incredible grip on the basketball court and drill grounds.',
       verified: 'Verified School Buyer',
     },
     {

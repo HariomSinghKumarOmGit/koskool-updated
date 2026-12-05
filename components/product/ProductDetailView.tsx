@@ -974,7 +974,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                   Recommended For You
                 </h2>
                 <p className="text-xs text-gray-500 pt-1">
-                  Popular daily comfort wear, school footwear, and accessories
+                  Popular daily comfort wear and school shoes
                 </p>
               </div>
               <Link

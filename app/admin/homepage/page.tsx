@@ -658,7 +658,7 @@ export default function AdminHomepageLayoutPage() {
         <BannerShowcaseManager />
       )}
 
-      {/* TAB 3: SCHOOL LEVELS & ACCESSORIES PRICING */}
+      {/* TAB 3: SCHOOL SHOES CATEGORIES PRICING */}
       {activeTab === 'levels' && (
         <div className="space-y-6">
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900">

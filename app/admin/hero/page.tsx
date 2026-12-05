@@ -207,15 +207,15 @@ export default function AdminHeroSectionPage() {
     setFormData({
       badge: 'OFFICIAL 2026',
       title: 'New School Collection',
-      subtitle: 'Discover uniform compliant footwear and school essentials.',
+      subtitle: 'Discover uniform compliant school shoes built for all-day comfort.',
       desktopImage: PRESET_BANNER_IMAGES[0].url,
       mobileImage: PRESET_BANNER_IMAGES[0].url,
       primaryCtaText: 'Shop Boys',
       primaryCtaLink: '/collections/boys',
       secondaryCtaText: 'Shop Girls',
       secondaryCtaLink: '/collections/girls',
-      tertiaryCtaText: 'Explore Bags',
-      tertiaryCtaLink: '/collections/bags',
+      tertiaryCtaText: 'Shop School Shoes',
+      tertiaryCtaLink: '/collections/school-shoes',
       is_active: true,
     });
     setIsModalOpen(true);
@@ -815,7 +815,7 @@ export default function AdminHeroSectionPage() {
                     value={formData.tertiaryCtaText}
                     onChange={(e) => setFormData({ ...formData, tertiaryCtaText: e.target.value })}
                     className="w-full text-xs font-medium border border-gray-300 rounded-xl px-3.5 py-2.5 focus:border-brand-600 focus:outline-none"
-                    placeholder="e.g. Explore Accessories"
+                    placeholder="e.g. Shop School Shoes"
                   />
                 </div>
                 <div className="space-y-1">
@@ -825,7 +825,7 @@ export default function AdminHeroSectionPage() {
                     value={formData.tertiaryCtaLink}
                     onChange={(e) => setFormData({ ...formData, tertiaryCtaLink: e.target.value })}
                     className="w-full text-xs font-medium border border-gray-300 rounded-xl px-3.5 py-2.5 focus:border-brand-600 focus:outline-none"
-                    placeholder="e.g. /collections/accessories"
+                    placeholder="e.g. /collections/school-shoes"
                   />
                 </div>
               </div>

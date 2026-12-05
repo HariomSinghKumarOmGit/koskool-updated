@@ -111,8 +111,8 @@ export default function AdminBannersPage() {
       image_url: PRESET_BANNER_IMAGES[0].url,
       primary_cta_text: 'Shop Now',
       primary_cta_link: '/collections/boys',
-      secondary_cta_text: 'Explore Accessories',
-      secondary_cta_link: '/collections/accessories',
+      secondary_cta_text: 'Explore School Shoes',
+      secondary_cta_link: '/collections/school-shoes',
       display_order: nextOrder,
       is_active: true,
     });

@@ -10,9 +10,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'KOSKOOL | School Shoes, Sports & Canvas Footwear for School Kids',
+  metadataBase: new URL('https://www.koskool.com'),
+  title: {
+    default: 'KOSKOOL | School Shoes, Sports & Canvas Footwear for School Kids',
+    template: '%s | KOSKOOL',
+  },
   description:
-    "Explore KOSKOOL's collection of school shoes, PT sports shoes, and canvas socks shoes for school-going boys and girls. Aaao school chale hum.",
+    "Explore KOSKOOL's collection of durable, comfortable school shoes, PT sports shoes, and canvas socks shoes for school-going boys and girls. Aaao school chale hum.",
   keywords: [
     'KOSKOOL',
     'school shoes',
@@ -27,6 +31,15 @@ export const metadata: Metadata = {
     'knitting school shoes',
     'customised school shoes',
   ],
+  openGraph: {
+    type: 'website',
+    locale: 'en_IN',
+    url: 'https://www.koskool.com',
+    siteName: 'KOSKOOL',
+    title: 'KOSKOOL | School Shoes for Boys & Girls',
+    description:
+      'KOSKOOL is India’s dedicated brand for durable, comfortable school shoes for boys and girls—from kindergarten through high school.',
+  },
   authors: [{ name: 'KOSKOOL - Owner Vipul Singla' }],
   icons: {
     icon: [

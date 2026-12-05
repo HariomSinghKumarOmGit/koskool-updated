@@ -28,24 +28,9 @@ export interface Product {
   sizePrices?: Record<string, number>;
   gender: 'boys' | 'girls' | 'kids' | 'unisex' | 'mens' | 'women';
   schoolLevel: string[];
-  productType: 'school-shoes' | 'sports-shoes' | 'fabric-shoes' | 'customised' | 'bags' | 'accessories' | 'sandals' | 'daily-wear' | (string & {});
-  accessoryCategory?:
-    | 'bag-accessories'
-    | 'geometry-accessories'
-    | 'stationery-accessories'
-    | 'school-essentials'
-    | 'water-bottles'
-    | 'pencil-cases'
-    | 'hair-accessories'
-    | 'dress-accessories'
-    | 'head-accessories'
-    | 'face-accessories';
-  bagCategory?:
-    | 'boys-school-bags'
-    | 'girls-school-bags'
-    | 'kids-school-bags'
-    | 'school-backpacks'
-    | 'multi-compartment-bags';
+  productType: 'school-shoes' | 'sports-shoes' | 'fabric-shoes' | 'customised' | 'sandals' | 'daily-wear' | (string & {});
+  accessoryCategory?: string;
+  bagCategory?: string;
   sizes: string[];
   colours: string[];
   primaryColour: string;
@@ -452,9 +437,13 @@ export function getCollectionTitle(slug: string): { title: string; subtitle: str
     'maxfort-dwarka': { title: 'Maxfort Dwarka', subtitle: 'Customised uniform-approved school footwear for Maxfort Dwarka students.', category: 'Customised' },
   };
 
+  if (/(accessor|bag|backpack|sandal)/i.test(slug)) {
+    return map['school-shoes'];
+  }
+
   return map[slug] || {
     title: slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-    subtitle: 'Explore KOSKOOL school footwear.',
+    subtitle: 'Explore KOSKOOL school shoes.',
     category: 'Collection',
   };
 }

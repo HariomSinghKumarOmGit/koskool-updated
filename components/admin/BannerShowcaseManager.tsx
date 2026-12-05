@@ -1268,8 +1268,6 @@ export default function BannerShowcaseManager() {
                 <option value="fabric-shoes">Canvas &amp; Fabric</option>
                 <option value="sandals">Sandals</option>
                 <option value="daily-wear">Daily Wear</option>
-                <option value="bags">Backpacks</option>
-                <option value="accessories">Accessories</option>
               </select>
 
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-50 border border-brand-200 text-brand-800 text-xs font-bold shrink-0 self-start sm:self-center">

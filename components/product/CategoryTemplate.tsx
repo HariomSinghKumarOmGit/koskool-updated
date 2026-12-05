@@ -221,8 +221,6 @@ export default function CategoryTemplate({
         { id: 'school-shoes', label: 'School Shoes', order: 1 },
         { id: 'sports-shoes', label: 'PT & Sports Shoes', order: 2 },
         { id: 'fabric-shoes', label: 'Fabric & Canvas Shoes', order: 3 },
-        { id: 'bags', label: 'School Backpacks', order: 4 },
-        { id: 'accessories', label: 'Student Accessories', order: 5 },
       ];
       standard.forEach((s) => {
         seen.add(s.id);
@@ -305,8 +303,6 @@ export default function CategoryTemplate({
       } else if (p.productType === 'school-shoes') counts['School Shoes'] = (counts['School Shoes'] || 0) + 1;
       else if (p.productType === 'sports-shoes') counts['PT & Sports Shoes'] = (counts['PT & Sports Shoes'] || 0) + 1;
       else if (p.productType === 'fabric-shoes') counts['Fabric & Canvas Shoes'] = (counts['Fabric & Canvas Shoes'] || 0) + 1;
-      else if (p.productType === 'bags') counts['School Backpacks'] = (counts['School Backpacks'] || 0) + 1;
-      else if (p.productType === 'accessories') counts['Student Accessories'] = (counts['Student Accessories'] || 0) + 1;
       else {
         const sub = p.subcategory || p.productType.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
         counts[sub] = (counts[sub] || 0) + 1;
@@ -535,13 +531,8 @@ export default function CategoryTemplate({
             (activeSubcategory === 'School Shoes' && p.productType === 'school-shoes') ||
             (activeSubcategory === 'PT & Sports Shoes' && p.productType === 'sports-shoes') ||
             (activeSubcategory === 'Fabric & Canvas Shoes' && p.productType === 'fabric-shoes') ||
-            (activeSubcategory === 'School Backpacks' && p.productType === 'bags') ||
-            (activeSubcategory === 'Student Accessories' && p.productType === 'accessories') ||
-            (activeSubcategory === 'School Shoes' && p.productType === 'school-shoes') ||
             (activeSubcategory === 'Sports & PT' && p.productType === 'sports-shoes') ||
             (activeSubcategory === 'Canvas & Fabric' && p.productType === 'fabric-shoes') ||
-            (activeSubcategory === 'School Bags' && p.productType === 'bags') ||
-            (activeSubcategory === 'Accessories' && p.productType === 'accessories') ||
             (p.subcategory === activeSubcategory);
 
           if (!typeMatch) {
