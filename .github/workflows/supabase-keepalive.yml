@@ -1,0 +1,43 @@
+name: Supabase Keep-Alive Check
+
+on:
+  schedule:
+    # Runs once every 24 hours at 06:00 UTC
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run lightweight Supabase health check
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          KEEP_ALIVE_CHECK_MODE: ${{ vars.KEEP_ALIVE_CHECK_MODE || 'auto' }}
+          KEEP_ALIVE_TABLE_NAME: ${{ vars.KEEP_ALIVE_TABLE_NAME || 'keepalive_health' }}
+          KEEP_ALIVE_RETRY_COUNT: '3'
+          KEEP_ALIVE_TIMEOUT: '15000'
+          KEEP_ALIVE_LOG_FORMAT: 'pretty'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Skipping: SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL) and SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY) secrets are not configured yet."
+            exit 0
+          fi
+          node -e "
+            const { createKeepAlive } = require('./lib/supabase-keepalive/node');
+            (async () => {
+              const ka = createKeepAlive({ component: 'github-actions', runOnStart: false });
+              const res = await ka.checkNow({ source: 'github-actions' });
+              console.log(JSON.stringify(res, null, 2));
+              if (!res.ok) process.exit(1);
+            })();
+          "

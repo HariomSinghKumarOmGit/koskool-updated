@@ -1,0 +1,23 @@
+{
+  "name": "@universal-supabase-keepalive/core",
+  "version": "1.0.0",
+  "description": "Core engine, configuration, retry logic, state tracking, and UTC scheduler for Universal Supabase Keep-Alive.",
+  "main": "./index.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js"
+    },
+    "./sql/setup.sql": "./sql/setup.sql"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

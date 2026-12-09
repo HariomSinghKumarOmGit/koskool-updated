@@ -1,0 +1,25 @@
+{
+  "name": "universal-supabase-keepalive",
+  "version": "1.0.0",
+  "description": "Universal, plug-and-play Supabase Keep-Alive adapter for Node.js, Next.js, and Express.",
+  "main": "./index.js",
+  "module": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js"
+    }
+  },
+  "dependencies": {
+    "@universal-supabase-keepalive/core": "^1.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
