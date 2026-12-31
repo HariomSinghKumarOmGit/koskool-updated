@@ -5,10 +5,12 @@ import { supabase } from '@/lib/supabase';
 import { CustomerAddress } from '@/services/api';
 
 export interface UserProfile {
-  id: string; // Supabase auth.users UUID
+  id: string; // Supabase auth.users UUID or deterministic phone user UUID
+  customer_code?: string;
   email: string;
   name: string;
   phone?: string;
+  phone_verified?: boolean;
   role: 'admin' | 'customer';
   addresses?: CustomerAddress[];
   is_verified?: boolean;
@@ -40,6 +42,10 @@ interface AuthContextType {
     email: string,
     pass: string
   ) => Promise<{ success: boolean; error?: string; role?: 'admin' | 'customer'; unverified?: boolean }>;
+  completePhoneAuth: (
+    sessionUser: UserProfile,
+    supabaseSession?: { access_token: string; refresh_token: string } | null
+  ) => Promise<{ success: boolean; role: 'admin' | 'customer' }>;
   signup: (
     email: string,
     pass: string,
@@ -209,19 +215,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
 
-    // 2. Fetch live Supabase session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!mounted) return;
-      if (session?.user) {
-        const profile = await fetchOrCreateProfile(session.user);
-        if (mounted) {
-          setUser(profile);
-          localStorage.setItem('koskool_auth_user', JSON.stringify(profile));
-          document.cookie = `koskool_role=${profile.role}; path=/; max-age=86400; SameSite=Lax`;
+    // 2. Fetch live server-signed phone OTP session & Supabase session
+    (async () => {
+      let hydratedFromPhone = false;
+      try {
+        const res = await fetch('/api/auth/session', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (mounted && data?.authenticated && data?.user?.id) {
+            const phoneUser: UserProfile = {
+              ...data.user,
+              phone_verified: true,
+              is_verified: true,
+            };
+            setUser(phoneUser);
+            localStorage.setItem('koskool_auth_user', JSON.stringify(phoneUser));
+            document.cookie = `koskool_role=${phoneUser.role}; path=/; max-age=2592000; SameSite=Lax`;
+            hydratedFromPhone = true;
+          }
+        }
+      } catch {
+        // non-blocking
+      }
+
+      if (!hydratedFromPhone) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!mounted) return;
+          if (session?.user) {
+            const profile = await fetchOrCreateProfile(session.user);
+            if (mounted) {
+              setUser(profile);
+              localStorage.setItem('koskool_auth_user', JSON.stringify(profile));
+              document.cookie = `koskool_role=${profile.role}; path=/; max-age=86400; SameSite=Lax`;
+            }
+          }
+        } catch {
+          // non-blocking
         }
       }
+
       if (mounted) setIsLoading(false);
-    });
+    })();
 
     // 3. Subscribe to auth changes (Sign In, Token refresh, Sign Out)
     const { data: authListener } = supabase.auth.onAuthStateChange(
@@ -239,10 +274,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (event === 'SIGNED_OUT') {
           if (mounted) {
-            // Keep master admin session if logged in as master admin and not via supabase
+            // Keep master admin session or active phone OTP session if not signing out of it
             const saved = localStorage.getItem('koskool_auth_user');
             const parsed = saved ? JSON.parse(saved) : null;
-            if (parsed?.id !== 'admin-super-01') {
+            if (parsed?.id !== 'admin-super-01' && !parsed?.phone_verified) {
               setUser(null);
               localStorage.removeItem('koskool_auth_user');
               document.cookie = 'koskool_role=; path=/; max-age=0; SameSite=Lax';
@@ -363,6 +398,77 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       success: false,
       error: 'Invalid email address or password. Please try again.',
     };
+  };
+
+  const completePhoneAuth = async (
+    sessionUser: UserProfile,
+    supabaseSession?: { access_token: string; refresh_token: string } | null
+  ): Promise<{ success: boolean; role: 'admin' | 'customer' }> => {
+    const normalizedUser: UserProfile = {
+      ...sessionUser,
+      phone_verified: true,
+      is_verified: true,
+      role: sessionUser.role || 'customer',
+    };
+
+    if (supabaseSession?.access_token && supabaseSession?.refresh_token) {
+      try {
+        await supabase.auth.setSession({
+          access_token: supabaseSession.access_token,
+          refresh_token: supabaseSession.refresh_token,
+        });
+      } catch {
+        // non-blocking: HttpOnly cookie keeps user authenticated
+      }
+    }
+
+    // Merge any guest addresses saved locally before login into the user's account
+    try {
+      const savedGuestAddrs = localStorage.getItem('koskool_guest_addresses');
+      if (savedGuestAddrs) {
+        const guestList = JSON.parse(savedGuestAddrs);
+        if (Array.isArray(guestList) && guestList.length > 0) {
+          const userAddrKey = `koskool_addresses_${normalizedUser.id}`;
+          const existingRaw = localStorage.getItem(userAddrKey);
+          const merged: CustomerAddress[] = existingRaw ? JSON.parse(existingRaw) : [];
+          let changed = false;
+          for (const gAddr of guestList) {
+            if (!merged.some((m) => m.street_area === gAddr.street_area && m.pincode === gAddr.pincode)) {
+              merged.push({
+                ...gAddr,
+                id: `addr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                user_id: normalizedUser.id,
+              });
+              changed = true;
+            }
+          }
+          if (changed) {
+            localStorage.setItem(userAddrKey, JSON.stringify(merged));
+            localStorage.removeItem('koskool_guest_addresses');
+            supabase
+              .from('profiles')
+              .update({ addresses: merged, updated_at: new Date().toISOString() })
+              .eq('id', normalizedUser.id)
+              .then(() => undefined, () => undefined);
+          }
+        }
+      }
+    } catch {
+      // non-blocking
+    }
+
+    setUser(normalizedUser);
+    localStorage.setItem('koskool_auth_user', JSON.stringify(normalizedUser));
+    document.cookie = `koskool_role=${normalizedUser.role}; path=/; max-age=2592000; SameSite=Lax`;
+
+    const cb = pendingCallback;
+    setPendingCallback(null);
+    setIsAuthModalOpen(false);
+    if (cb) {
+      cb();
+    }
+
+    return { success: true, role: normalizedUser.role };
   };
 
   const signup = async (
@@ -495,15 +601,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: true };
     }
 
-    // User is logged in: save to Supabase and cache locally
+    // User is logged in: save to signed server session, Supabase, and cache locally
     const updatedUser: UserProfile = {
       ...user,
       name: data.name !== undefined ? data.name : user.name,
-      phone: data.phone !== undefined ? data.phone : user.phone,
+      phone: user.phone_verified ? user.phone : (data.phone !== undefined ? data.phone : user.phone),
+      email: data.email !== undefined ? data.email : user.email,
     };
 
     setUser(updatedUser);
     localStorage.setItem('koskool_auth_user', JSON.stringify(updatedUser));
+
+    if (user.phone_verified) {
+      try {
+        const res = await fetch('/api/auth/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: updatedUser.name,
+            email: updatedUser.email,
+          }),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          if (errJson?.error) {
+            return { success: false, error: errJson.error };
+          }
+        }
+      } catch {
+        // non-blocking
+      }
+    }
 
     try {
       await supabase
@@ -511,6 +639,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .update({
           name: updatedUser.name,
           phone: updatedUser.phone,
+          ...(updatedUser.email ? { email: updatedUser.email } : {}),
           updated_at: new Date().toISOString(),
         })
         .eq('id', user.id);
@@ -533,6 +662,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem('koskool_auth_user');
     document.cookie = 'koskool_role=; path=/; max-age=0; SameSite=Lax';
     try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    try {
       await supabase.auth.signOut();
     } catch {
       // ignore
@@ -546,7 +680,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         guestProfile,
         updateGuestProfile,
         isAdmin: user?.role === 'admin',
-        isVerified: Boolean(user?.is_verified),
+        isVerified: Boolean(user?.phone_verified || user?.is_verified || user?.role === 'admin'),
         isLoading,
         isAuthModalOpen,
         authModalMode,
@@ -554,6 +688,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         closeAuthModal,
         setAuthModalMode,
         login,
+        completePhoneAuth,
         signup,
         resendVerificationEmail,
         resetPassword,

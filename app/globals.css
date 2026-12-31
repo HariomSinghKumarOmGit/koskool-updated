@@ -75,8 +75,12 @@ body {
   transition: opacity 0.35s ease, transform 0.4s ease;
 }
 
-.product-card-img-container:hover .img-primary {
+.product-card-img-container.has-hover-image:hover .img-primary {
   opacity: 0;
+  transform: scale(1.04);
+}
+
+.product-card-img-container:not(.has-hover-image):hover .img-primary {
   transform: scale(1.04);
 }
 

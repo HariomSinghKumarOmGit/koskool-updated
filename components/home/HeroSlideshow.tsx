@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
-import HeroSkeleton from './HeroSkeleton';
 import {
   getHeroSlides,
   HeroSlide,
@@ -12,7 +11,6 @@ import {
 
 export default function HeroSlideshow() {
   const [slides, setSlides] = useState<HeroSlide[]>(DEFAULT_HERO_SLIDES);
-  const [isLoading, setIsLoading] = useState(true);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -60,13 +58,9 @@ export default function HeroSlideshow() {
             setSlides(activeSlides);
             setCurrentSlide((prev) => (prev >= activeSlides.length ? 0 : prev));
           }
-          setIsLoading(false);
         }
       } catch (err) {
         console.error('Failed to load hero slides:', err);
-        if (isMounted) {
-          setIsLoading(false);
-        }
       }
     }
 
@@ -99,7 +93,7 @@ export default function HeroSlideshow() {
   };
 
   useEffect(() => {
-    if (isPlaying && slides.length > 1 && !isLoading) {
+    if (isPlaying && slides.length > 1) {
       timerRef.current = setInterval(() => {
         nextSlide();
       }, 5500);
@@ -107,12 +101,7 @@ export default function HeroSlideshow() {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isPlaying, currentSlide, slides.length, isLoading]);
-
-  // If still loading hero data on startup, show skeleton
-  if (isLoading) {
-    return <HeroSkeleton />;
-  }
+  }, [isPlaying, currentSlide, slides.length]);
 
   const activeIndex = currentSlide < slides.length ? currentSlide : 0;
   const fallbackImage = DEFAULT_HERO_SLIDES[0]?.desktopImage || '/images/banners/hb1-desktop.jpg';
@@ -150,6 +139,8 @@ export default function HeroSlideshow() {
                     idx === activeIndex ? 'scale-105' : 'scale-100'
                   }`}
                   loading={idx === 0 ? 'eager' : 'lazy'}
+                  decoding="async"
+                  fetchPriority={idx === 0 ? 'high' : 'low'}
                   onError={(e) => {
                     const target = e.currentTarget;
                     if (target.src !== fallbackImage) {

@@ -481,18 +481,14 @@ export default function CheckoutPage() {
       setSubmitError('Please enter a valid phone number for shipping & delivery notifications.');
       return;
     }
-    if (!finalCustomerEmail) {
+    if (!finalCustomerEmail && !user?.phone_verified) {
       setSubmitError('Please enter an email address for order confirmation and receipts.');
       return;
     }
 
-    // Email verification check for logged-in accounts
+    // Verification check for logged-in accounts
     if (user && !isVerified) {
-      setSubmitError(
-        'Email verification is required for registered accounts. Please click the link sent to ' +
-          user.email +
-          ' to verify your account.'
-      );
+      setSubmitError('Please verify your mobile number with OTP before placing an order.');
       return;
     }
 
@@ -942,18 +938,18 @@ export default function CheckoutPage() {
             <Lock className="w-7 h-7" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-black text-navy-950">Sign In Required for Checkout</h1>
+            <h1 className="text-xl font-black text-navy-950">Sign In with OTP to Checkout</h1>
             <p className="text-xs text-gray-600 leading-relaxed">
-              Please sign in or create an account to enter your shipping &amp; billing details and place your order.
+              Verify your mobile number with a quick SMS OTP to enter your shipping &amp; billing details and place your order.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <button
               type="button"
               onClick={() => openAuthModal()}
-              className="flex-1 bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold py-3.5 px-6 rounded-xl shadow transition"
+              className="flex-1 bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold py-3.5 px-6 rounded-xl shadow transition"
             >
-              Sign In / Register
+              Verify with Mobile OTP
             </button>
             <Link
               href="/cart"
@@ -994,28 +990,21 @@ export default function CheckoutPage() {
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-red-950 block text-sm">Email Verification Required</strong>
+                  <strong className="text-red-950 block text-sm">Mobile OTP Verification Required</strong>
                   <p className="text-red-700">
-                    A confirmation link was sent to <strong>{user.email}</strong>. As per order security policies, you must verify your email before placing an order.
+                    Please verify your mobile number with OTP before placing an order.
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                onClick={handleResendVerification}
-                disabled={resendingEmail}
-                className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs shrink-0 transition flex items-center gap-1.5 disabled:opacity-50"
+                onClick={() => openAuthModal()}
+                className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs shrink-0 transition"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{resendingEmail ? 'Sending...' : 'Resend Email'}</span>
+                Verify Now
               </button>
             </div>
-            {resendStatus && (
-              <p className="text-[11px] font-bold text-red-900 bg-red-100 p-2 rounded-lg">
-                {resendStatus}
-              </p>
-            )}
           </div>
         ) : null}
 
@@ -1048,10 +1037,25 @@ export default function CheckoutPage() {
                   <div>
                     <span className="text-gray-500 block text-[11px]">Account Name</span>
                     <span className="font-bold text-navy-950 text-sm">{user.name || 'Valued Customer'}</span>
+                    {user.customer_code && (
+                      <span className="text-[10px] font-mono text-gray-500 block mt-0.5">
+                        Code: {user.customer_code}
+                      </span>
+                    )}
                   </div>
                   <div>
-                    <span className="text-gray-500 block text-[11px]">Email for Order Updates</span>
-                    <span className="font-bold text-navy-950 text-sm">{user.email}</span>
+                    <span className="text-gray-500 block text-[11px]">
+                      {user.phone_verified ? 'Verified Mobile Number' : 'Email for Order Updates'}
+                    </span>
+                    <span className="font-bold text-navy-950 text-sm font-mono flex items-center gap-1.5">
+                      <span>{user.phone_verified ? (user.phone || user.email) : user.email}</span>
+                      {user.phone_verified && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      )}
+                    </span>
+                    {user.phone_verified && user.email && (
+                      <span className="text-[11px] text-gray-500 block mt-0.5">{user.email}</span>
+                    )}
                   </div>
                 </div>
               ) : (

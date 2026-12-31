@@ -10,6 +10,7 @@ export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
+    const thumbnail = formData.get('thumbnail') as File | null;
     const folder = (formData.get('folder') as string) || 'hero';
     const bucketParam = (formData.get('bucket') as string) || 'product-images';
 
@@ -23,12 +24,15 @@ export async function POST(req: NextRequest) {
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
+    const thumbBuffer = thumbnail ? Buffer.from(await thumbnail.arrayBuffer()) : null;
 
     // Clean filename
     const timestamp = Date.now();
     const rawName = file.name || 'image.jpg';
     const cleanName = rawName.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const stem = cleanName.replace(/\.[^.]+$/, '') || 'image';
     const fileName = `${timestamp}-${cleanName}`;
+    const thumbFileName = `${timestamp}-${stem}.webp`;
 
     // On Vercel (serverless read-only filesystem), upload directly to Supabase Storage
     if (!process.env.VERCEL) {
@@ -38,8 +42,16 @@ export async function POST(req: NextRequest) {
         const filePath = path.join(uploadsDir, fileName);
         await fs.writeFile(filePath, buffer);
 
+        let thumbnailUrl: string | null = null;
+        if (thumbBuffer) {
+          const thumbsDir = path.join(uploadsDir, 'thumbs');
+          await fs.mkdir(thumbsDir, { recursive: true });
+          await fs.writeFile(path.join(thumbsDir, thumbFileName), thumbBuffer);
+          thumbnailUrl = `/uploads/${safeFolder}/thumbs/${thumbFileName}`;
+        }
+
         const publicUrl = `/uploads/${safeFolder}/${fileName}`;
-        return NextResponse.json({ success: true, url: publicUrl });
+        return NextResponse.json({ success: true, url: publicUrl, thumbnailUrl });
       } catch (fsErr: any) {
         const code = fsErr?.code;
         if (code !== 'EROFS' && code !== 'EACCES' && code !== 'EPERM') {
@@ -48,20 +60,42 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Serverless / read-only filesystem fallback: upload to Supabase Storage
+    // Serverless / read-only filesystem fallback: upload to Supabase Storage with immutable cache
     const storagePath = `${safeFolder}/${fileName}`;
     const { data, error } = await supabase.storage
       .from(safeBucket)
       .upload(storagePath, buffer, {
         contentType: file.type || 'application/octet-stream',
-        cacheControl: '3600',
+        cacheControl: '31536000',
         upsert: true,
       });
 
     if (!error && data?.path) {
+      let thumbnailUrl: string | null = null;
+      if (thumbBuffer) {
+        const thumbStoragePath = `${safeFolder}/thumbs/${thumbFileName}`;
+        const { data: thumbData, error: thumbErr } = await supabase.storage
+          .from(safeBucket)
+          .upload(thumbStoragePath, thumbBuffer, {
+            contentType: 'image/webp',
+            cacheControl: '31536000',
+            upsert: true,
+          });
+        if (!thumbErr && thumbData?.path) {
+          const { data: thumbPublic } = supabase.storage
+            .from(safeBucket)
+            .getPublicUrl(thumbData.path);
+          thumbnailUrl = thumbPublic?.publicUrl || null;
+        }
+      }
+
       const { data: publicData } = supabase.storage.from(safeBucket).getPublicUrl(data.path);
       if (publicData?.publicUrl) {
-        return NextResponse.json({ success: true, url: publicData.publicUrl });
+        return NextResponse.json({
+          success: true,
+          url: publicData.publicUrl,
+          thumbnailUrl,
+        });
       }
     }
 

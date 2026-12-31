@@ -262,6 +262,7 @@ export function invalidateProductCaches() {
   singleProductCache.clear();
   previewListCache.clear();
   catalogCache = null;
+  bannerProductsCache = null;
   shippingOverridesSyncedAt = 0;
   extendedFieldsSyncedAt = 0;
 }
@@ -933,6 +934,52 @@ export async function getPreviewProducts(options?: {
  * Loads all active catalog products with full DB synchronization and caching.
  * Used for live collection pages and dynamic searches.
  */
+let bannerProductsCache: { data: Product[]; timestamp: number } | null = null;
+
+/**
+ * Lightweight product fetcher specifically for homepage banner showcases.
+ * Reuses catalogCache if warm; otherwise selects only card-level columns
+ * and slices images to 1 thumbnail image to minimize Supabase egress.
+ */
+export async function getHomepageBannerProducts(): Promise<Product[]> {
+  if (catalogCache && Date.now() - catalogCache.timestamp < CACHE_TTL_MS) {
+    return catalogCache.data;
+  }
+  if (bannerProductsCache && Date.now() - bannerProductsCache.timestamp < CACHE_TTL_MS) {
+    return bannerProductsCache.data;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('products')
+      .select('id, slug, name, brand, price, original_price, discount_percent, gender, product_type, sizes, images, rating, review_count, is_popular, is_new_arrival, in_stock, display_order')
+      .eq('is_active', true)
+      .order('display_order', { ascending: true })
+      .order('created_at', { ascending: false });
+
+    if (!error && data && data.length > 0) {
+      const formatted = data
+        .map((item: any) => {
+          const prod = formatDbProduct(item);
+          prod.images = prod.images.slice(0, 1);
+          return prod;
+        })
+        .filter(
+          (p) =>
+            !['bags', 'accessories', 'sandals'].includes(p.productType) &&
+            p.gender !== 'mens' &&
+            p.gender !== 'women'
+        );
+      bannerProductsCache = { data: formatted, timestamp: Date.now() };
+      return formatted;
+    }
+  } catch (err) {
+    console.warn('Supabase getHomepageBannerProducts fallback:', err);
+  }
+
+  return getAllCatalogProducts();
+}
+
 let catalogCache: { data: Product[]; timestamp: number } | null = null;
 
 export async function getAllCatalogProducts(options?: { forceRefresh?: boolean }): Promise<Product[]> {
@@ -4131,7 +4178,7 @@ export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   {
     id: 1,
     desktopImage: '/images/banners/hb1-desktop.jpg',
-    mobileImage: '/images/banners/hb1-mobile.jpg',
+    mobileImage: '/images/banners/hb1-mobile.jpg?v=20261231',
     badge: 'KOSKOOL OFFICIAL',
     title: 'Ready for Every School Day',
     subtitle: 'Complete uniform footwear and school essentials built for comfort from morning assembly to last bell.',
@@ -4214,6 +4261,16 @@ const LEGACY_WING_TEXT_RE = /\b(kindergarten|kinder|middle\s*wing|senior\s*wing|
 const LEGACY_WING_LINK_RE = /\/collections\/(kindergarten|middle-wing|senior-wing|[a-z0-9-]*(accessor|bag|backpack)[a-z0-9-]*)\b/i;
 const LEGACY_NON_SHOE_TEXT_RE = /\b(accessories|accessory|bags?|backpacks?)\b/i;
 
+const BANNER_VERSION_MAP: Record<string, string> = {
+  '/images/banners/hb1-mobile.jpg': '/images/banners/hb1-mobile.jpg?v=20261231',
+};
+
+function applyBannerVersion(url?: string): string {
+  if (!url) return '';
+  const cleanUrl = url.split('?')[0];
+  return BANNER_VERSION_MAP[cleanUrl] || url;
+}
+
 function sanitizeHeroSlide(slide: HeroSlide): HeroSlide {
   const isLegacyRef = (text?: string, link?: string) =>
     LEGACY_WING_TEXT_RE.test(text || '') ||
@@ -4226,6 +4283,8 @@ function sanitizeHeroSlide(slide: HeroSlide): HeroSlide {
 
   return {
     ...slide,
+    desktopImage: applyBannerVersion(slide.desktopImage),
+    mobileImage: applyBannerVersion(slide.mobileImage),
     badge: LEGACY_WING_TEXT_RE.test(slide.badge || '') ? 'CUSTOMISED SCHOOLS' : slide.badge,
     title: LEGACY_WING_TEXT_RE.test(slide.title || '') ? 'Built for Everyday Comfort' : slide.title,
     subtitle: LEGACY_WING_TEXT_RE.test(slide.subtitle || '')

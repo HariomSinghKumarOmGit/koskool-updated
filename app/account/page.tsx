@@ -489,15 +489,20 @@ function AccountContent() {
                   </span>
                 )}
                 {user ? (
-                  isVerified ? (
+                  user.phone_verified ? (
                     <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Email Verified</span>
+                      <span>Phone Verified</span>
+                    </span>
+                  ) : isVerified ? (
+                    <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>Verified</span>
                     </span>
                   ) : (
                     <span className="text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full border border-amber-200 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3" />
-                      <span>Unverified Email</span>
+                      <span>Verification Pending</span>
                     </span>
                   )
                 ) : (
@@ -509,12 +514,17 @@ function AccountContent() {
               </div>
               <p className="text-xs text-gray-500 font-mono">
                 {user
-                  ? `${user.email} ${user.phone ? `• ${user.phone}` : ''}`
+                  ? [user.phone, user.email].filter(Boolean).join(' • ')
                   : `${emailInput || 'No email saved yet'} ${phoneInput ? `• ${phoneInput}` : ''}`}
               </p>
               <p className="text-[11px] text-gray-400">
                 {user ? (
-                  <>Customer Account ID: <code className="text-navy-950 font-bold">{user.id}</code></>
+                  <>
+                    Customer Code:{' '}
+                    <code className="text-navy-950 font-bold">
+                      {user.customer_code || user.id}
+                    </code>
+                  </>
                 ) : (
                   <>Storage Mode: <code className="text-blue-700 font-bold">Local Device Storage (No Account Required)</code></>
                 )}
@@ -576,28 +586,30 @@ function AccountContent() {
           </div>
         )}
 
-        {/* Verification Alert if unverified */}
-        {user && !isVerified && (
+        {/* Verification Alert only for legacy unverified email accounts */}
+        {user && !isVerified && !user.phone_verified && (
           <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
-                <strong className="block text-sm text-navy-950">Email Verification Mandatory</strong>
+                <strong className="block text-sm text-navy-950">Account Verification Pending</strong>
                 <span>
-                  Please click the activation link sent to <strong>{user.email}</strong> to verify your account. Unverified accounts cannot place orders.
+                  Please verify your account before placing orders.
                 </span>
                 {resendStatus && <p className="text-emerald-700 font-bold mt-1">{resendStatus}</p>}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleResendVerification}
-              disabled={resendingEmail}
-              className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shrink-0 transition flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{resendingEmail ? 'Sending...' : 'Resend Verification'}</span>
-            </button>
+            {user.email && (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                disabled={resendingEmail}
+                className="px-3.5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs shrink-0 transition flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{resendingEmail ? 'Sending...' : 'Resend Verification'}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -1219,37 +1231,46 @@ function AccountContent() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-gray-700 mb-1">Mobile Phone Number</label>
+                        <label className="block text-xs font-bold text-gray-700 mb-1">
+                          Mobile Phone Number {user?.phone_verified ? '(OTP Verified)' : ''}
+                        </label>
                         <input
                           type="tel"
-                          value={phoneInput}
+                          disabled={Boolean(user?.phone_verified)}
+                          value={user?.phone_verified ? (user.phone || phoneInput) : phoneInput}
                           onChange={(e) => setPhoneInput(e.target.value)}
                           placeholder="+91 9876543210"
-                          className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium font-mono"
+                          className={`w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-medium font-mono ${
+                            user?.phone_verified
+                              ? 'bg-emerald-50/70 text-emerald-900 border-emerald-200 cursor-not-allowed'
+                              : 'bg-gray-50 text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500'
+                          }`}
                         />
                       </div>
                     </div>
 
                     <div>
                       <label className="block text-xs font-bold text-gray-700 mb-1">
-                        Email Address {user ? '(Verified Identity)' : '*'}
+                        Email Address {user?.phone_verified ? '(Optional)' : user ? '(Account Email)' : '*'}
                       </label>
                       <input
                         type="email"
-                        disabled={Boolean(user)}
-                        value={user ? user.email : emailInput}
+                        disabled={Boolean(user && !user.phone_verified)}
+                        value={user && !user.phone_verified ? user.email : emailInput}
                         onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="parent@example.com"
+                        placeholder="parent@example.com (for receipts)"
                         className={`w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs font-medium ${
-                          user
+                          user && !user.phone_verified
                             ? 'bg-gray-100 text-gray-600 cursor-not-allowed'
                             : 'bg-gray-50 text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500'
                         }`}
                         required={!user}
                       />
                       <span className="text-[11px] text-gray-400 mt-1 block">
-                        {user
-                          ? 'Email address is linked to your verified account.'
+                        {user?.phone_verified
+                          ? 'Your verified mobile number is your login identity. Email is optional for order receipts.'
+                          : user
+                          ? 'Email address is linked to your account.'
                           : 'Saved locally on this device for your receipts and order updates.'}
                       </span>
                     </div>
@@ -1302,8 +1323,8 @@ function AccountContent() {
                   </div>
                 )}
 
-                {/* Password Change Form (for registered users) */}
-                {user && (
+                {/* Password Change Form (only for password-based / admin users) */}
+                {user && !user.phone_verified && (
                   <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">
                     <div className="border-b border-gray-100 pb-3">
                       <h2 className="text-base font-black text-navy-950">Change Password</h2>

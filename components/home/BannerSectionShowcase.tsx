@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import ProgressiveImage from '@/components/ui/ProgressiveImage';
 import { Star, ShoppingCart, Check, ArrowRight } from 'lucide-react';
 import { Product, PRODUCTS } from '@/data/products';
 import { ProductGridSkeleton } from '@/components/product/ProductSkeletons';
@@ -11,7 +11,7 @@ import {
   getBannerShowcaseSections,
   BannerShowcaseSection,
   DEFAULT_BANNER_SHOWCASE_SECTIONS,
-  getAllCatalogProducts,
+  getHomepageBannerProducts,
 } from '@/services/api';
 
 function BannerProductCard({ product }: { product: Product }) {
@@ -50,11 +50,10 @@ function BannerProductCard({ product }: { product: Product }) {
           className="relative w-full h-full flex items-center justify-center block"
           title={`View ${product.name}`}
         >
-          <Image
+          <ProgressiveImage
             src={imageSrc}
             alt={product.name}
-            fill
-            sizes="(max-width: 640px) 50vw, 25vw"
+            variant="thumb"
             className="object-contain p-2 group-hover:scale-105 transition-transform duration-300"
           />
         </Link>
@@ -117,7 +116,7 @@ export default function BannerSectionShowcase() {
       try {
         const [loadedSections, prods] = await Promise.all([
           getBannerShowcaseSections(),
-          getAllCatalogProducts(),
+          getHomepageBannerProducts(),
         ]);
         if (isMounted) {
           if (loadedSections && loadedSections.length > 0) {

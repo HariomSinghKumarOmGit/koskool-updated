@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import ProgressiveImage from '@/components/ui/ProgressiveImage';
 import {
   Product,
   PRODUCTS,
@@ -108,19 +108,11 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
   const [activeMobileImg, setActiveMobileImg] = useState<number>(0);
   const [currentUrl, setCurrentUrl] = useState<string>('');
 
-  // Image loading skeleton states
-  const [heroImageLoading, setHeroImageLoading] = useState(true);
-  const [loadedDesktopImages, setLoadedDesktopImages] = useState<Record<number, boolean>>({});
-  const [loadedThumbnails, setLoadedThumbnails] = useState<Record<number, boolean>>({});
   const [, setColorsLoadedTick] = useState(0);
 
   React.useEffect(() => {
     getSavedColors().then(() => setColorsLoadedTick((t) => t + 1)).catch(() => {});
   }, []);
-
-  React.useEffect(() => {
-    setHeroImageLoading(true);
-  }, [activeMobileImg, product?.id]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -176,7 +168,7 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
 
   // Color variants setup: use product variants, colours, or primaryColour without hardcoded fallbacks
   const colorVariants = React.useMemo(() => {
-    const list: { name: string; image?: string; hex?: string; slug?: string }[] = [];
+    const list: { name: string; image?: string; hex?: string; slug?: string; productId?: string; productName?: string }[] = [];
     const seen = new Set<string>();
 
     if (product.colorVariants && product.colorVariants.length > 0) {
@@ -220,10 +212,24 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
     return [colorVariants[idx], ...colorVariants.slice(0, idx), ...colorVariants.slice(idx + 1)];
   }, [colorVariants, selectedColour, product.primaryColour]);
 
-  // Images for current selection
-  const galleryImages = product.images.length > 0 ? product.images : [
-    '/images/products/school-shoes-black-dlx.jpg',
-  ];
+  // Images for current selection: if selected colour variant has a distinct image, surface it first
+  const galleryImages = React.useMemo(() => {
+    const baseImages =
+      product.images.length > 0
+        ? product.images
+        : ['/images/products/school-shoes-black-dlx.jpg'];
+
+    const activeKey = (selectedColour || product.primaryColour || '').trim().toLowerCase();
+    const matchedVariant = colorVariants.find(
+      (v) => v.name.trim().toLowerCase() === activeKey
+    );
+    const variantImg = matchedVariant?.image?.trim();
+
+    if (variantImg && variantImg !== baseImages[0]) {
+      return [variantImg, ...baseImages.filter((img) => img !== variantImg)];
+    }
+    return baseImages;
+  }, [product.images, product.primaryColour, selectedColour, colorVariants]);
 
   const activePrice = getProductPriceForSize(product, selectedSize);
 
@@ -305,21 +311,14 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 onTouchMove={handleMobileTouchMove}
                 onTouchEnd={() => handleMobileTouchEnd(galleryImages.length)}
               >
-                {/* Mobile Hero Loading Skeleton */}
-                {heroImageLoading && (
-                  <div className="absolute inset-0 z-10 bg-gradient-to-r from-gray-100 via-gray-200/70 to-gray-100 animate-pulse flex flex-col items-center justify-center gap-2">
-                    <div className="w-10 h-10 border-2 border-gray-300 border-t-brand-600 rounded-full animate-spin" />
-                    <span className="text-[10px] font-bold text-gray-400">Loading view...</span>
-                  </div>
-                )}
-                <Image
+                {/* Progressive Image: low-res preview instant -> full-res crossfade */}
+                <ProgressiveImage
                   src={galleryImages[activeMobileImg] || galleryImages[0]}
                   alt={`${product.name} view ${activeMobileImg + 1}`}
-                  fill
+                  variant="full"
                   priority
-                  sizes="(max-width: 640px) 100vw, 500px"
-                  className={`object-contain p-3 transition-opacity duration-300 ${heroImageLoading ? 'opacity-0' : 'opacity-100'}`}
-                  onLoad={() => setHeroImageLoading(false)}
+                  className="object-contain p-3"
+                  containerClassName="absolute inset-0"
                 />
                 {(product.discountPercent ?? 0) > 0 && (
                   <span className="absolute top-3 left-3 z-20 bg-[#e86b62] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md shadow">
@@ -337,7 +336,6 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                     <button
                       type="button"
                       onClick={() => {
-                        setHeroImageLoading(true);
                         setActiveMobileImg((prev) => (prev - 1 + galleryImages.length) % galleryImages.length);
                       }}
                       className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/80 shadow border border-gray-200 flex items-center justify-center text-gray-800 active:scale-95 transition"
@@ -348,7 +346,6 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                     <button
                       type="button"
                       onClick={() => {
-                        setHeroImageLoading(true);
                         setActiveMobileImg((prev) => (prev + 1) % galleryImages.length);
                       }}
                       className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-white/80 shadow border border-gray-200 flex items-center justify-center text-gray-800 active:scale-95 transition"
@@ -360,79 +357,58 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                 )}
               </div>
 
-              {/* Thumbnails Row for Mobile - Wrapping cleanly with skeletons */}
+              {/* Thumbnails Row for Mobile - Low-res thumbnails only */}
               {galleryImages.length > 1 && (
                 <div className="flex flex-wrap gap-2 pt-0.5">
-                  {galleryImages.map((imgSrc, idx) => {
-                    const isThumbLoaded = loadedThumbnails[idx];
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          if (activeMobileImg !== idx) {
-                            setHeroImageLoading(true);
-                            setActiveMobileImg(idx);
-                          }
-                        }}
-                        className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl border-2 overflow-hidden bg-[#fbfbfb] shrink-0 p-1 transition-all ${
-                          activeMobileImg === idx
-                            ? 'border-gray-950 ring-1 ring-gray-950 scale-105'
-                            : 'border-gray-200 hover:border-gray-400 opacity-70'
-                        }`}
-                      >
-                        {!isThumbLoaded && (
-                          <div className="absolute inset-0 bg-gray-200 animate-pulse" />
-                        )}
-                        <Image
-                          src={imgSrc}
-                          alt={`Thumbnail ${idx + 1}`}
-                          fill
-                          className={`object-contain p-0.5 transition-opacity duration-200 ${isThumbLoaded ? 'opacity-100' : 'opacity-0'}`}
-                          sizes="56px"
-                          onLoad={() => setLoadedThumbnails((prev) => ({ ...prev, [idx]: true }))}
-                        />
-                      </button>
-                    );
-                  })}
+                  {galleryImages.map((imgSrc, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        if (activeMobileImg !== idx) {
+                          setActiveMobileImg(idx);
+                        }
+                      }}
+                      className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl border-2 overflow-hidden bg-[#fbfbfb] shrink-0 p-1 transition-all ${
+                        activeMobileImg === idx
+                          ? 'border-gray-950 ring-1 ring-gray-950 scale-105'
+                          : 'border-gray-200 hover:border-gray-400 opacity-70'
+                      }`}
+                    >
+                      <ProgressiveImage
+                        src={imgSrc}
+                        alt={`Thumbnail ${idx + 1}`}
+                        variant="thumb"
+                        className="object-contain p-0.5"
+                      />
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* Desktop View: 2-column image grid with loading skeletons */}
+            {/* Desktop View: 2-column image grid with progressive low-res -> full-res blur-up */}
             <div className="hidden lg:grid grid-cols-2 gap-3 sm:gap-4">
-              {galleryImages.map((imgSrc, idx) => {
-                const isLoaded = loadedDesktopImages[idx];
-                return (
-                  <div
-                    key={idx}
-                    className="relative aspect-square bg-[#fbfbfb] rounded-2xl overflow-hidden border border-gray-100 flex items-center justify-center p-3 sm:p-4 group shadow-sm hover:shadow-md transition-shadow"
-                  >
-                    {!isLoaded && (
-                      <div className="absolute inset-0 z-10 bg-gradient-to-r from-gray-100 via-gray-200/70 to-gray-100 animate-pulse flex flex-col items-center justify-center gap-1.5">
-                        <div className="w-8 h-8 border-2 border-gray-300 border-t-brand-600 rounded-full animate-spin" />
-                        <span className="text-[10px] font-bold text-gray-400">Loading view...</span>
-                      </div>
-                    )}
-                    <Image
-                      src={imgSrc}
-                      alt={`${product.name} view ${idx + 1}`}
-                      fill
-                      priority={idx < 2}
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 45vw, 35vw"
-                      className={`object-contain p-2 group-hover:scale-105 transition-all duration-300 ${
-                        isLoaded ? 'opacity-100' : 'opacity-0'
-                      }`}
-                      onLoad={() => setLoadedDesktopImages((prev) => ({ ...prev, [idx]: true }))}
-                    />
-                    {idx === 0 && product.discountPercent && (
-                      <span className="absolute top-3 left-3 z-20 bg-[#e86b62] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md shadow">
-                        {product.discountPercent}% OFF
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+              {galleryImages.map((imgSrc, idx) => (
+                <div
+                  key={idx}
+                  className="relative aspect-square bg-[#fbfbfb] rounded-2xl overflow-hidden border border-gray-100 flex items-center justify-center p-3 sm:p-4 group shadow-sm hover:shadow-md transition-shadow"
+                >
+                  <ProgressiveImage
+                    src={imgSrc}
+                    alt={`${product.name} view ${idx + 1}`}
+                    variant="full"
+                    priority={idx < 2}
+                    className="object-contain p-2 group-hover:scale-105 transition-transform duration-300"
+                    containerClassName="absolute inset-0"
+                  />
+                  {idx === 0 && product.discountPercent && (
+                    <span className="absolute top-3 left-3 z-20 bg-[#e86b62] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-md shadow">
+                      {product.discountPercent}% OFF
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -556,10 +532,21 @@ export default function ProductDetailView({ product: initialProduct, isHomePage 
                         key={variant.name}
                         type="button"
                         onClick={() => {
-                          if (variant.slug && variant.slug !== product.slug) {
-                            router.push(`/products/${variant.slug}`);
+                          const targetBySlug =
+                            variant.slug && variant.slug !== product.slug
+                              ? variant.slug
+                              : null;
+                          const matchedCatalogProduct =
+                            !targetBySlug && variant.productId && variant.productId !== product.id
+                              ? catalogProducts.find((p) => p.id === variant.productId)
+                              : null;
+                          const targetSlug = targetBySlug || matchedCatalogProduct?.slug;
+
+                          if (targetSlug) {
+                            router.push(`/products/${targetSlug}`);
                           } else {
                             setSelectedColour(variant.name);
+                            setActiveMobileImg(0);
                           }
                         }}
                         className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-all duration-300 cursor-pointer ${

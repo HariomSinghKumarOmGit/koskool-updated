@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import ProgressiveImage from '@/components/ui/ProgressiveImage';
 import {
   Product,
   SHOE_STYLE_OPTIONS,
@@ -1173,11 +1173,10 @@ export default function CategoryTemplate({
                       href={`/products/${product.slug}`}
                       className="block relative aspect-square bg-[#fbfbfb] rounded-2xl overflow-hidden border border-gray-100 p-4 transition-transform group-hover:scale-[1.02]"
                     >
-                      <Image
+                      <ProgressiveImage
                         src={product.images[0] || '/images/products/school-shoes-black-dlx.jpg'}
                         alt={product.name}
-                        fill
-                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                        variant="thumb"
                         className="object-contain p-3 transition-transform duration-300 group-hover:scale-105"
                       />
                       {(product.discountPercent ?? 0) > 0 && (

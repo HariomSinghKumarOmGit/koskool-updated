@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Product } from '@/data/products';
 import { useCart } from '@/context/CartContext';
+import ProgressiveImage from '@/components/ui/ProgressiveImage';
 import { Star, ShoppingBag, Check } from 'lucide-react';
 
 interface ProductCardProps {
@@ -14,8 +14,7 @@ interface ProductCardProps {
 export default function ProductCard({ product }: ProductCardProps) {
   const { addToCart } = useCart();
   const [added, setAdded] = useState(false);
-  const [primaryLoaded, setPrimaryLoaded] = useState(false);
-  const [secondaryLoaded, setSecondaryLoaded] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
 
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -28,14 +27,23 @@ export default function ProductCard({ product }: ProductCardProps) {
   const primaryImage =
     product.images[0] ||
     '/images/products/school-shoes-black-dlx.jpg';
-  const secondaryImage = product.images[1] || primaryImage;
+  const secondaryImage = product.images[1];
+  const hasAlternateImage = Boolean(secondaryImage && secondaryImage !== primaryImage);
 
   return (
-    <div className="group relative bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between transform hover:-translate-y-1 w-full max-w-full">
-      {/* Top Image Container with hover secondary flip */}
+    <div
+      className="group relative bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between transform hover:-translate-y-1 w-full max-w-full"
+      onMouseEnter={() => {
+        if (hasAlternateImage) setIsHovered(true);
+      }}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      {/* Top Image Container with on-demand desktop hover secondary flip */}
       <Link
         href={`/products/${product.slug}`}
-        className="block relative aspect-square bg-gray-50 overflow-hidden product-card-img-container"
+        className={`block relative aspect-square bg-gray-50 overflow-hidden product-card-img-container ${
+          hasAlternateImage ? 'has-hover-image' : ''
+        }`}
       >
         {/* Badges */}
         <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1">
@@ -51,41 +59,28 @@ export default function ProductCard({ product }: ProductCardProps) {
           )}
         </div>
 
-        {/* Loading Skeleton Placeholder */}
-        {!primaryLoaded && (
-          <div className="absolute inset-0 z-0 bg-gradient-to-r from-gray-100 via-gray-200/70 to-gray-100 animate-pulse flex items-center justify-center">
-            <div className="w-8 h-8 rounded-full border-2 border-gray-300 border-t-brand-600/70 animate-spin" />
-          </div>
-        )}
-
-        {/* Primary Image */}
+        {/* Primary Low-Res Thumbnail Image */}
         <div className="absolute inset-0 img-primary flex items-center justify-center p-4">
-          <Image
+          <ProgressiveImage
             src={primaryImage}
             alt={product.name}
-            fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className={`object-contain p-3 transition-opacity duration-300 ${primaryLoaded ? 'opacity-100' : 'opacity-0'}`}
-            onLoad={() => setPrimaryLoaded(true)}
+            variant="thumb"
+            className="object-contain p-3 transition-transform duration-300 group-hover:scale-105"
           />
         </div>
 
-        {/* Secondary Image for Hover Flip with loading fallback */}
-        <div className="absolute inset-0 img-hover flex items-center justify-center p-4">
-          {!secondaryLoaded && (
-            <div className="absolute inset-0 bg-gray-100/50 animate-pulse flex items-center justify-center">
-              <div className="w-6 h-6 rounded-full border-2 border-gray-300 border-t-brand-600/60 animate-spin" />
-            </div>
-          )}
-          <Image
-            src={secondaryImage}
-            alt={`${product.name} alternate view`}
-            fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className={`object-contain p-3 transition-opacity duration-300 ${secondaryLoaded ? 'opacity-100' : 'opacity-0'}`}
-            onLoad={() => setSecondaryLoaded(true)}
-          />
-        </div>
+        {/* Secondary Image mounted ONLY on desktop hover (saves ~50% image requests) */}
+        {hasAlternateImage && isHovered && secondaryImage && (
+          <div className="hidden sm:flex absolute inset-0 img-hover items-center justify-center p-4 bg-gray-50">
+            <ProgressiveImage
+              src={secondaryImage}
+              alt={`${product.name} alternate view`}
+              variant="thumb"
+              priority
+              className="object-contain p-3"
+            />
+          </div>
+        )}
 
         {/* Quick Action Overlay on hover for desktop */}
         <div className="hidden sm:flex absolute inset-x-3 bottom-3 z-20 opacity-0 group-hover:opacity-100 transition-all duration-200 translate-y-2 group-hover:translate-y-0 gap-2">

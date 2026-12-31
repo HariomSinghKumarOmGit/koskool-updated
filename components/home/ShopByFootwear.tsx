@@ -2,7 +2,7 @@
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import ProgressiveImage from '@/components/ui/ProgressiveImage';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getFootwearCategories, getCategories, FootwearCategoryCard, DEFAULT_FOOTWEAR_CATEGORIES } from '@/services/api';
 
@@ -223,11 +223,10 @@ export default function ShopByFootwear() {
                 className="group bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl border border-gray-200 transition-all duration-300 flex flex-col h-full transform hover:-translate-y-1"
               >
                 <div className="relative h-48 sm:h-60 bg-slate-100 overflow-hidden flex items-center justify-center p-4 sm:p-6">
-                  <Image
+                  <ProgressiveImage
                     src={cat.image}
                     alt={cat.title}
-                    fill
-                    sizes="(max-width: 640px) 76vw, (max-width: 1024px) 50vw, 33vw"
+                    variant="thumb"
                     className="object-contain p-3 sm:p-4 group-hover:scale-105 transition-transform duration-500"
                   />
                   <span className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 bg-white/90 backdrop-blur-md text-navy-950 text-[10px] font-black px-2.5 py-1 rounded-lg shadow-sm border border-gray-200">
