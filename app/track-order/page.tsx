@@ -348,7 +348,7 @@ function TrackOrderContent() {
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800">
                   <div className="flex items-center gap-2">
                     <Navigation className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Doorstep Delivery Coordinates Verified via Google Maps</span>
+                    <span>Delivery Location Pinned</span>
                   </div>
                   <a
                     href={`https://www.google.com/maps?q=${orderData.latitude},${orderData.longitude}`}

@@ -94,12 +94,10 @@ export default function CheckoutPage() {
   const [savedAddresses, setSavedAddresses] = useState<CustomerAddress[]>([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
   const [selectedShippingAddressId, setSelectedShippingAddressId] = useState<string>('');
-  const [selectedBillingAddressId, setSelectedBillingAddressId] = useState<string>('');
   const [showNewShippingPicker, setShowNewShippingPicker] = useState(false);
-  const [showNewBillingPicker, setShowNewBillingPicker] = useState(false);
   const userToggledShippingPickerRef = useRef(false);
 
-  // Address Forms
+  // Address Form
   const [newShippingAddress, setNewShippingAddress] = useState<Partial<CustomerAddress>>({
     name: '',
     phone: '',
@@ -110,27 +108,14 @@ export default function CheckoutPage() {
     state: 'Delhi',
     pincode: '',
     country: 'India',
+    latitude: null,
+    longitude: null,
     address_type: 'shipping',
   });
 
-  const [newBillingAddress, setNewBillingAddress] = useState<Partial<CustomerAddress>>({
-    name: '',
-    phone: '',
-    house_flat: '',
-    street_area: '',
-    landmark: '',
-    city: 'Delhi',
-    state: 'Delhi',
-    pincode: '',
-    country: 'India',
-    address_type: 'billing',
-  });
-
-  const [billingSameAsShipping, setBillingSameAsShipping] = useState(true);
   const [saveShippingToProfile, setSaveShippingToProfile] = useState(true);
-  const [saveBillingToProfile, setSaveBillingToProfile] = useState(true);
-  const [savingAddressType, setSavingAddressType] = useState<'shipping' | 'billing' | null>(null);
-  const [addressError, setAddressError] = useState<{ shipping?: string; billing?: string }>({});
+  const [savingAddressType, setSavingAddressType] = useState<'shipping' | null>(null);
+  const [addressError, setAddressError] = useState<{ shipping?: string }>({});
 
   // Payment & Promo
   const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'cod'>('razorpay');
@@ -233,6 +218,17 @@ export default function CheckoutPage() {
 
   // Load Saved Addresses (locally for guest or Supabase for logged in)
   const userId = user?.id || 'guest';
+  const lastSelectedAddressKey = `koskool_last_selected_address_${userId}`;
+
+  const persistSelectedAddressId = (addressId: string) => {
+    setSelectedShippingAddressId(addressId);
+    try {
+      localStorage.setItem(lastSelectedAddressKey, addressId);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     async function loadAddresses() {
@@ -243,9 +239,17 @@ export default function CheckoutPage() {
 
         if (addresses && addresses.length > 0) {
           setSavedAddresses(addresses);
-          const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
-          setSelectedShippingAddressId((prev) => prev || defaultAddr.id);
-          setSelectedBillingAddressId((prev) => prev || defaultAddr.id);
+          let lastSelectedId = '';
+          try {
+            lastSelectedId = localStorage.getItem(lastSelectedAddressKey) || '';
+          } catch {
+            // ignore
+          }
+          const matchedLast = lastSelectedId ? addresses.find((a) => a.id === lastSelectedId) : undefined;
+          const defaultAddr = matchedLast || addresses.find((a) => a.is_default) || addresses[0];
+          setSelectedShippingAddressId((prev) =>
+            prev && addresses.some((a) => a.id === prev) ? prev : defaultAddr.id
+          );
           if (!userToggledShippingPickerRef.current) {
             setShowNewShippingPicker(false);
           }
@@ -264,7 +268,7 @@ export default function CheckoutPage() {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, lastSelectedAddressKey]);
 
   // Initialize and sync guest personal information
   useEffect(() => {
@@ -324,15 +328,10 @@ export default function CheckoutPage() {
     }
   };
 
-  // Autofill name and phone from profile when logged in
+  // Autofill name and phone from account profile when logged in
   useEffect(() => {
     if (user) {
       setNewShippingAddress((prev) => ({
-        ...prev,
-        name: prev.name || user.name || '',
-        phone: prev.phone || user.phone || '',
-      }));
-      setNewBillingAddress((prev) => ({
         ...prev,
         name: prev.name || user.name || '',
         phone: prev.phone || user.phone || '',
@@ -346,8 +345,8 @@ export default function CheckoutPage() {
     if (res.success) setPromoInput('');
   };
 
-  const handleSaveNewAddress = async (kind: 'shipping' | 'billing') => {
-    const draft = kind === 'shipping' ? newShippingAddress : newBillingAddress;
+  const handleSaveNewAddress = async () => {
+    const draft = newShippingAddress;
     const recipientName = (draft.name || user?.name || guestName || '').trim();
     const recipientPhone = (draft.phone || user?.phone || guestPhone || '').trim();
     const streetArea = (draft.street_area || '').trim();
@@ -355,16 +354,22 @@ export default function CheckoutPage() {
     const state = (draft.state || '').trim();
     const pincode = (draft.pincode || '').trim();
 
-    if (!recipientName || !recipientPhone || !streetArea || !city || !state || !pincode) {
-      setAddressError((prev) => ({
-        ...prev,
-        [kind]: 'Please fill out Full Name, Phone Number, Street / Area, City, State, and PIN Code.',
-      }));
+    if (draft.latitude === null || draft.latitude === undefined || draft.longitude === null || draft.longitude === undefined) {
+      setAddressError({
+        shipping: 'Please tap "Use Current Location" to pin your delivery location on the map.',
+      });
       return;
     }
 
-    setAddressError((prev) => ({ ...prev, [kind]: undefined }));
-    setSavingAddressType(kind);
+    if (!recipientName || !recipientPhone || !streetArea || !city || !state || !pincode) {
+      setAddressError({
+        shipping: 'Please fill out Full Name, Phone Number, Street / Area, City, State, and PIN Code.',
+      });
+      return;
+    }
+
+    setAddressError({});
+    setSavingAddressType('shipping');
     try {
       const targetUserId = user ? user.id : 'guest';
       const result = await saveCustomerAddress(targetUserId, {
@@ -375,14 +380,16 @@ export default function CheckoutPage() {
         city,
         state,
         pincode,
-        address_type: kind,
+        address_type: 'shipping',
         is_default: savedAddresses.length === 0,
       });
 
       const updated = await getCustomerAddresses(targetUserId);
       setSavedAddresses(updated.length > 0 ? updated : [result.address]);
 
-      const blankDraft: Partial<CustomerAddress> = {
+      persistSelectedAddressId(result.address.id);
+      setShowNewShippingPicker(false);
+      setNewShippingAddress({
         name: user?.name || guestName || '',
         phone: user?.phone || guestPhone || '',
         house_flat: '',
@@ -392,23 +399,14 @@ export default function CheckoutPage() {
         state: 'Delhi',
         pincode: '',
         country: 'India',
-        address_type: kind,
-      };
-
-      if (kind === 'shipping') {
-        setSelectedShippingAddressId(result.address.id);
-        setShowNewShippingPicker(false);
-        setNewShippingAddress(blankDraft);
-      } else {
-        setSelectedBillingAddressId(result.address.id);
-        setShowNewBillingPicker(false);
-        setNewBillingAddress(blankDraft);
-      }
+        latitude: null,
+        longitude: null,
+        address_type: 'shipping',
+      });
     } catch {
-      setAddressError((prev) => ({
-        ...prev,
-        [kind]: 'Failed to save address. Please try again.',
-      }));
+      setAddressError({
+        shipping: 'Failed to save address. Please try again.',
+      });
     } finally {
       setSavingAddressType(null);
     }
@@ -442,24 +440,18 @@ export default function CheckoutPage() {
       return;
     }
 
-    // Resolve selected saved addresses first so their contact info can be used as fallback
+    // Resolve selected saved address first
     const selectedShippingAddress =
       !showNewShippingPicker && selectedShippingAddressId
         ? savedAddresses.find((a) => a.id === selectedShippingAddressId)
         : undefined;
-    const selectedBillingAddress =
-      !billingSameAsShipping && !showNewBillingPicker && selectedBillingAddressId
-        ? savedAddresses.find((a) => a.id === selectedBillingAddressId)
-        : undefined;
 
-    // Determine final customer details
+    // Account name is the default customer name; recipient name can differ inside the shipping address
     const finalCustomerName = (
       user?.name ||
       guestName ||
       selectedShippingAddress?.name ||
       newShippingAddress.name ||
-      selectedBillingAddress?.name ||
-      newBillingAddress.name ||
       ''
     ).trim();
     const finalCustomerPhone = (
@@ -467,22 +459,17 @@ export default function CheckoutPage() {
       guestPhone ||
       selectedShippingAddress?.phone ||
       newShippingAddress.phone ||
-      selectedBillingAddress?.phone ||
-      newBillingAddress.phone ||
       ''
     ).trim();
-    const finalCustomerEmail = (user?.email || guestEmail || '').trim();
+    // Do not send emails or synthetic phone emails from checkout
+    const finalCustomerEmail = '';
 
     if (!finalCustomerName) {
-      setSubmitError('Please enter your full name in the customer information section.');
+      setSubmitError('Please enter your full name in the shipping address form.');
       return;
     }
     if (!finalCustomerPhone) {
-      setSubmitError('Please enter a valid phone number for shipping & delivery notifications.');
-      return;
-    }
-    if (!finalCustomerEmail && !user?.phone_verified) {
-      setSubmitError('Please enter an email address for order confirmation and receipts.');
+      setSubmitError('Please enter a valid phone number for delivery updates.');
       return;
     }
 
@@ -499,6 +486,17 @@ export default function CheckoutPage() {
     }
 
     if (!shippingSnapshot) {
+      // Location pin is mandatory for new delivery addresses
+      if (
+        newShippingAddress.latitude === null ||
+        newShippingAddress.latitude === undefined ||
+        newShippingAddress.longitude === null ||
+        newShippingAddress.longitude === undefined
+      ) {
+        setSubmitError('Please tap "Use Current Location" to pin your delivery location on the map.');
+        return;
+      }
+
       // Validate new shipping fields
       if (!newShippingAddress.street_area || !newShippingAddress.pincode) {
         setSubmitError('Please complete all required delivery address fields (Street / Area and PIN Code).');
@@ -509,8 +507,8 @@ export default function CheckoutPage() {
         id: `addr-${Date.now()}`,
         user_id: user ? user.id : 'guest',
         address_type: 'shipping',
-        name: newShippingAddress.name || finalCustomerName,
-        phone: newShippingAddress.phone || finalCustomerPhone,
+        name: (newShippingAddress.name || finalCustomerName).trim(),
+        phone: (newShippingAddress.phone || finalCustomerPhone).trim(),
         house_flat: newShippingAddress.house_flat || '',
         street_area: newShippingAddress.street_area,
         landmark: newShippingAddress.landmark || '',
@@ -518,54 +516,20 @@ export default function CheckoutPage() {
         state: newShippingAddress.state || 'Delhi',
         pincode: newShippingAddress.pincode,
         country: newShippingAddress.country || 'India',
-        latitude: newShippingAddress.latitude || null,
-        longitude: newShippingAddress.longitude || null,
+        latitude: newShippingAddress.latitude,
+        longitude: newShippingAddress.longitude,
         is_default: savedAddresses.length === 0,
       };
 
-      // Save to profile (locally if guest, Supabase if logged in)
+      // Save to profile for future orders
       if (saveShippingToProfile) {
         saveCustomerAddress(user ? user.id : 'guest', shippingSnapshot).catch(() => {});
+        persistSelectedAddressId(shippingSnapshot.id);
       }
     }
 
-    // Resolve Billing Address Snapshot
-    let billingSnapshot: CustomerAddress | any;
-    if (billingSameAsShipping) {
-      billingSnapshot = { ...shippingSnapshot, address_type: 'billing' };
-    } else {
-      if (!showNewBillingPicker && selectedBillingAddressId) {
-        billingSnapshot = savedAddresses.find((a) => a.id === selectedBillingAddressId);
-      }
-      if (!billingSnapshot) {
-        if (!newBillingAddress.street_area || !newBillingAddress.pincode) {
-          setSubmitError('Please complete all required billing address fields.');
-          return;
-        }
-
-        billingSnapshot = {
-          id: `addr-${Date.now()}-bill`,
-          user_id: user ? user.id : 'guest',
-          address_type: 'billing',
-          name: newBillingAddress.name || finalCustomerName,
-          phone: newBillingAddress.phone || finalCustomerPhone,
-          house_flat: newBillingAddress.house_flat || '',
-          street_area: newBillingAddress.street_area,
-          landmark: newBillingAddress.landmark || '',
-          city: newBillingAddress.city || 'Delhi',
-          state: newBillingAddress.state || 'Delhi',
-          pincode: newBillingAddress.pincode,
-          country: newBillingAddress.country || 'India',
-          latitude: newBillingAddress.latitude || null,
-          longitude: newBillingAddress.longitude || null,
-          is_default: false,
-        };
-
-        if (saveBillingToProfile) {
-          saveCustomerAddress(user ? user.id : 'guest', billingSnapshot).catch(() => {});
-        }
-      }
-    }
+    // Billing address is always the same as shipping address
+    const billingSnapshot: CustomerAddress | any = { ...shippingSnapshot, address_type: 'billing' };
 
     if (items.length === 0) {
       setSubmitError('Your cart is empty. Please add products before checking out.');
@@ -641,7 +605,6 @@ export default function CheckoutPage() {
           receipt: `ks_${Date.now()}`,
           notes: {
             customer_name: finalCustomerName,
-            customer_email: finalCustomerEmail,
             customer_phone: finalCustomerPhone,
             city: shippingSnapshot.city || 'Delhi',
             pincode: shippingSnapshot.pincode || '',
@@ -669,7 +632,6 @@ export default function CheckoutPage() {
         order_id: rzpOrder.id,
         prefill: {
           name: finalCustomerName,
-          email: finalCustomerEmail,
           contact: finalCustomerPhone,
         },
         notes: {
@@ -1016,107 +978,17 @@ export default function CheckoutPage() {
         )}
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column (7 cols): Step 1, 2, 3 */}
+          {/* Left Column (7 cols): Shipping Address */}
           <div className="lg:col-span-7 space-y-6">
-            {/* Step 1: Customer Info */}
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-gray-200/80 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                  1. Customer Information
-                </h2>
-                {!user && (
-                  <span className="text-[11px] font-bold text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Saved Locally on Device</span>
-                  </span>
-                )}
-              </div>
-
-              {user ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <span className="text-gray-500 block text-[11px]">Account Name</span>
-                    <span className="font-bold text-navy-950 text-sm">{user.name || 'Valued Customer'}</span>
-                    {user.customer_code && (
-                      <span className="text-[10px] font-mono text-gray-500 block mt-0.5">
-                        Code: {user.customer_code}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <span className="text-gray-500 block text-[11px]">
-                      {user.phone_verified ? 'Verified Mobile Number' : 'Email for Order Updates'}
-                    </span>
-                    <span className="font-bold text-navy-950 text-sm font-mono flex items-center gap-1.5">
-                      <span>{user.phone_verified ? (user.phone || user.email) : user.email}</span>
-                      {user.phone_verified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      )}
-                    </span>
-                    {user.phone_verified && user.email && (
-                      <span className="text-[11px] text-gray-500 block mt-0.5">{user.email}</span>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-[11px] text-gray-500">
-                    Your personal information is saved locally on your browser. Enter your details to receive delivery updates.
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Full Name <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={guestName}
-                        onChange={(e) => handleGuestFieldChange('name', e.target.value)}
-                        placeholder="Parent / Student name"
-                        className="w-full text-xs px-3 py-2 rounded-xl border border-gray-300 focus:border-brand-600 focus:ring-1 focus:ring-brand-600 outline-none"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Phone Number <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="tel"
-                        value={guestPhone}
-                        onChange={(e) => handleGuestFieldChange('phone', e.target.value)}
-                        placeholder="+91 98765 43210"
-                        className="w-full text-xs px-3 py-2 rounded-xl border border-gray-300 focus:border-brand-600 focus:ring-1 focus:ring-brand-600 outline-none"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Email Address <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="email"
-                        value={guestEmail}
-                        onChange={(e) => handleGuestFieldChange('email', e.target.value)}
-                        placeholder="parent@example.com"
-                        className="w-full text-xs px-3 py-2 rounded-xl border border-gray-300 focus:border-brand-600 focus:ring-1 focus:ring-brand-600 outline-none"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Step 2: Shipping Address */}
+            {/* Step 1: Shipping Address */}
             <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-gray-200/80 shadow-sm space-y-5">
               <div className="flex items-center justify-between border-b border-gray-100 pb-2">
                 <div>
                   <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                    2. Shipping Address
+                    1. Shipping Address
                   </h2>
                   <p className="text-[11px] text-gray-500">
-                    Where should we deliver your uniform and school supplies?
+                    Select a saved address or add a new delivery address.
                   </p>
                 </div>
 
@@ -1125,6 +997,13 @@ export default function CheckoutPage() {
                     type="button"
                     onClick={() => {
                       userToggledShippingPickerRef.current = true;
+                      if (!showNewShippingPicker) {
+                        setNewShippingAddress((prev) => ({
+                          ...prev,
+                          name: prev.name || user?.name || '',
+                          phone: prev.phone || user?.phone || '',
+                        }));
+                      }
                       setShowNewShippingPicker(!showNewShippingPicker);
                     }}
                     className="text-xs font-bold text-red-600 hover:text-red-700 inline-flex items-center gap-1"
@@ -1145,7 +1024,7 @@ export default function CheckoutPage() {
                         address={addr}
                         selectionMode
                         isSelected={selectedShippingAddressId === addr.id}
-                        onSelect={() => setSelectedShippingAddressId(addr.id)}
+                        onSelect={() => persistSelectedAddressId(addr.id)}
                       />
                     ))}
                   </div>
@@ -1154,21 +1033,36 @@ export default function CheckoutPage() {
                     type="button"
                     onClick={() => {
                       userToggledShippingPickerRef.current = true;
+                      setNewShippingAddress({
+                        name: user?.name || '',
+                        phone: user?.phone || '',
+                        house_flat: '',
+                        street_area: '',
+                        landmark: '',
+                        city: 'Delhi',
+                        state: 'Delhi',
+                        pincode: '',
+                        country: 'India',
+                        latitude: null,
+                        longitude: null,
+                        address_type: 'shipping',
+                      });
                       setShowNewShippingPicker(true);
                     }}
                     className="w-full py-2.5 rounded-xl border border-dashed border-gray-300 text-xs font-bold text-gray-600 hover:text-navy-950 hover:border-gray-400 transition flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-4 h-4 text-brand-600" />
-                    <span>Deliver to a New Address with Google Maps Location</span>
+                    <span>Add New Delivery Address</span>
                   </button>
                 </div>
               ) : (
-                /* Google Maps Address Picker for Shipping */
+                /* Address Picker for Shipping */
                 <div className="space-y-4">
                   <GoogleMapsAddressPicker
                     initialAddress={newShippingAddress}
                     onAddressChange={(updated) => setNewShippingAddress(updated)}
                     addressType="shipping"
+                    requireLocation
                   />
 
                   <label className="flex items-center gap-2 cursor-pointer select-none text-xs pt-1">
@@ -1179,7 +1073,7 @@ export default function CheckoutPage() {
                       className="rounded text-brand-600 focus:ring-brand-500 w-4 h-4"
                     />
                     <span className="font-medium text-gray-700">
-                      Save this shipping address {user ? 'to my profile (Cloud)' : 'locally on this device'} for future orders
+                      Save this address for future orders
                     </span>
                   </label>
 
@@ -1193,7 +1087,7 @@ export default function CheckoutPage() {
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="button"
-                      onClick={() => handleSaveNewAddress('shipping')}
+                      onClick={handleSaveNewAddress}
                       disabled={savingAddressType === 'shipping'}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold shadow-sm transition disabled:opacity-60"
                     >
@@ -1205,7 +1099,7 @@ export default function CheckoutPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          setAddressError((prev) => ({ ...prev, shipping: undefined }));
+                          setAddressError({});
                           setShowNewShippingPicker(false);
                         }}
                         className="px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
@@ -1214,108 +1108,6 @@ export default function CheckoutPage() {
                       </button>
                     )}
                   </div>
-                </div>
-              )}
-            </div>
-
-            {/* Step 3: Billing Address */}
-            <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-gray-200/80 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                  3. Billing Address
-                </h2>
-              </div>
-
-              <label className="flex items-center gap-2.5 cursor-pointer select-none text-xs p-3.5 bg-gray-50 border border-gray-200 rounded-xl">
-                <input
-                  type="checkbox"
-                  checked={billingSameAsShipping}
-                  onChange={(e) => setBillingSameAsShipping(e.target.checked)}
-                  className="rounded text-brand-600 focus:ring-brand-500 w-4 h-4"
-                />
-                <span className="font-bold text-navy-950">
-                  Billing address same as shipping address
-                </span>
-              </label>
-
-              {!billingSameAsShipping && (
-                <div className="pt-2 space-y-4 animate-fadeIn">
-                  {savedAddresses.length > 0 && !showNewBillingPicker ? (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 gap-3">
-                        {savedAddresses.map((addr) => (
-                          <AddressCard
-                            key={addr.id}
-                            address={addr}
-                            selectionMode
-                            isSelected={selectedBillingAddressId === addr.id}
-                            onSelect={() => setSelectedBillingAddressId(addr.id)}
-                          />
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowNewBillingPicker(true)}
-                        className="w-full py-2.5 rounded-xl border border-dashed border-gray-300 text-xs font-bold text-gray-600 hover:text-navy-950 flex items-center justify-center gap-1.5"
-                      >
-                        <Plus className="w-4 h-4 text-brand-600" />
-                        <span>Enter Different Billing Address</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <GoogleMapsAddressPicker
-                        initialAddress={newBillingAddress}
-                        onAddressChange={(updated) => setNewBillingAddress(updated)}
-                        addressType="billing"
-                      />
-
-                      <label className="flex items-center gap-2 cursor-pointer select-none text-xs pt-1">
-                        <input
-                          type="checkbox"
-                          checked={saveBillingToProfile}
-                          onChange={(e) => setSaveBillingToProfile(e.target.checked)}
-                          className="rounded text-brand-600 focus:ring-brand-500 w-4 h-4"
-                        />
-                        <span className="font-medium text-gray-700">
-                          Save this billing address {user ? 'to my profile (Cloud)' : 'locally on this device'}
-                        </span>
-                      </label>
-
-                      {addressError.billing && (
-                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 shrink-0" />
-                          <span>{addressError.billing}</span>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleSaveNewAddress('billing')}
-                          disabled={savingAddressType === 'billing'}
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-navy-950 hover:bg-navy-900 text-white text-xs font-bold shadow-sm transition disabled:opacity-60"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>{savingAddressType === 'billing' ? 'Saving Address...' : 'Save & Use This Address'}</span>
-                        </button>
-
-                        {savedAddresses.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAddressError((prev) => ({ ...prev, billing: undefined }));
-                              setShowNewBillingPicker(false);
-                            }}
-                            className="px-4 py-2.5 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -1435,16 +1227,12 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {/* Step 4: Payment Methods */}
+            {/* Step 2: Payment Methods */}
             <div className="bg-white rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-gray-200/80 shadow-sm space-y-4">
               <div className="flex items-center justify-between border-b border-gray-100 pb-2">
                 <h2 className="text-sm font-black text-navy-950 uppercase tracking-wider">
-                  4. Select Payment Method
+                  2. Select Payment Method
                 </h2>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  <ShieldCheck className="w-3 h-3" />
-                  <span>100% Secure</span>
-                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

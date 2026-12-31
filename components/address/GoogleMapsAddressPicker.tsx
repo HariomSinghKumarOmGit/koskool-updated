@@ -4,14 +4,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   MapPin,
   Navigation,
-  Search,
   CheckCircle2,
   AlertCircle,
   Loader2,
-  Compass,
-  Building,
-  Home,
-  Check,
+  ExternalLink,
 } from 'lucide-react';
 import { CustomerAddress } from '@/services/api';
 
@@ -20,6 +16,7 @@ interface GoogleMapsAddressPickerProps {
   onAddressChange: (address: Partial<CustomerAddress>) => void;
   addressType?: 'shipping' | 'billing' | 'both';
   showAddressTypeSelector?: boolean;
+  requireLocation?: boolean;
 }
 
 declare global {
@@ -34,6 +31,7 @@ export default function GoogleMapsAddressPicker({
   onAddressChange,
   addressType = 'shipping',
   showAddressTypeSelector = false,
+  requireLocation = true,
 }: GoogleMapsAddressPickerProps) {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '';
 
@@ -47,20 +45,21 @@ export default function GoogleMapsAddressPicker({
     state: initialAddress?.state || 'Delhi',
     pincode: initialAddress?.pincode || '',
     country: initialAddress?.country || 'India',
-    latitude: initialAddress?.latitude || null,
-    longitude: initialAddress?.longitude || null,
+    latitude: initialAddress?.latitude ?? null,
+    longitude: initialAddress?.longitude ?? null,
     formatted_address: initialAddress?.formatted_address || '',
     address_type: initialAddress?.address_type || addressType,
     is_default: initialAddress?.is_default || false,
   });
 
-  const [searchQuery, setSearchQuery] = useState('');
   const [detectingLocation, setDetectingLocation] = useState(false);
-  const [locationMessage, setLocationMessage] = useState<{ text: string; type: 'info' | 'success' | 'warning' } | null>(null);
+  const [locationMessage, setLocationMessage] = useState<{
+    text: string;
+    type: 'info' | 'success' | 'warning';
+  } | null>(null);
   const [googleMapsReady, setGoogleMapsReady] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const mapInstanceRef = useRef<any>(null);
   const markerInstanceRef = useRef<any>(null);
 
@@ -76,12 +75,11 @@ export default function GoogleMapsAddressPicker({
     onAddressChangeRef.current(address);
   }, [address]);
 
-  // Update local address state; parent is notified via effect above
   const updateAddress = (updates: Partial<CustomerAddress>) => {
     setAddress((prev) => ({ ...prev, ...updates }));
   };
 
-  // 1. Load Google Maps JS Script if API key is provided
+  // Load Google Maps JS Script only if API key is provided
   useEffect(() => {
     if (!apiKey) return;
 
@@ -106,7 +104,7 @@ export default function GoogleMapsAddressPicker({
     }
   }, [apiKey]);
 
-  // 2. Initialize Google Map & Autocomplete when Google Maps is ready
+  // Initialize interactive Google Map when ready
   useEffect(() => {
     if (!googleMapsReady || !window.google?.maps || !mapContainerRef.current) return;
 
@@ -116,7 +114,7 @@ export default function GoogleMapsAddressPicker({
 
     const map = new window.google.maps.Map(mapContainerRef.current, {
       center,
-      zoom: 14,
+      zoom: address.latitude ? 16 : 12,
       mapTypeControl: false,
       streetViewControl: false,
       fullscreenControl: false,
@@ -128,49 +126,24 @@ export default function GoogleMapsAddressPicker({
       map,
       draggable: true,
       animation: window.google.maps.Animation.DROP,
-      title: 'Delivery Address Location',
+      title: 'Delivery Location',
     });
     markerInstanceRef.current = marker;
 
-    // Draggable marker event listener
     marker.addListener('dragend', (event: any) => {
       const lat = event.latLng.lat();
       const lng = event.latLng.lng();
       reverseGeocodeGoogle(lat, lng);
     });
 
-    // Map click to reposition marker
     map.addListener('click', (event: any) => {
       const lat = event.latLng.lat();
       const lng = event.latLng.lng();
       marker.setPosition(event.latLng);
       reverseGeocodeGoogle(lat, lng);
     });
-
-    // Places Autocomplete
-    if (searchInputRef.current) {
-      const autocomplete = new window.google.maps.places.Autocomplete(searchInputRef.current, {
-        fields: ['address_components', 'geometry', 'formatted_address'],
-        types: ['geocode', 'establishment'],
-      });
-
-      autocomplete.addListener('place_changed', () => {
-        const place = autocomplete.getPlace();
-        if (!place.geometry?.location) return;
-
-        const lat = place.geometry.location.lat();
-        const lng = place.geometry.location.lng();
-
-        map.setCenter(place.geometry.location);
-        map.setZoom(16);
-        marker.setPosition(place.geometry.location);
-
-        parseGooglePlace(place, lat, lng);
-      });
-    }
   }, [googleMapsReady]);
 
-  // Parse Google Place Components into address fields
   const parseGooglePlace = (place: any, lat: number, lng: number) => {
     let houseNumber = '';
     let street = '';
@@ -216,14 +189,16 @@ export default function GoogleMapsAddressPicker({
     });
 
     setLocationMessage({
-      text: 'Location selected and address fields updated.',
+      text: 'Location pinned on map and address updated.',
       type: 'success',
     });
   };
 
-  // Google Reverse Geocoder
   const reverseGeocodeGoogle = (lat: number, lng: number) => {
-    if (!window.google?.maps?.Geocoder) return;
+    if (!window.google?.maps?.Geocoder) {
+      updateAddress({ latitude: lat, longitude: lng });
+      return;
+    }
     const geocoder = new window.google.maps.Geocoder();
     geocoder.geocode({ location: { lat, lng } }, (results: any[], status: string) => {
       if (status === 'OK' && results[0]) {
@@ -234,7 +209,6 @@ export default function GoogleMapsAddressPicker({
     });
   };
 
-  // Free OpenStreetMap Nominatim Reverse Geocoding fallback
   const reverseGeocodeFallback = async (lat: number, lng: number) => {
     try {
       const res = await fetch(
@@ -264,33 +238,29 @@ export default function GoogleMapsAddressPicker({
       });
 
       setLocationMessage({
-        text: `Location detected: ${city}, ${state} (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+        text: `Location pinned: ${city}, ${state}`,
         type: 'success',
       });
     } catch {
       updateAddress({ latitude: lat, longitude: lng });
       setLocationMessage({
-        text: `Coordinates captured: ${lat.toFixed(4)}, ${lng.toFixed(4)}. Please verify address fields below.`,
+        text: 'Location pinned. Please check your address details below.',
         type: 'info',
       });
     }
   };
 
-  // Trigger browser Geolocation
   const handleDetectCurrentLocation = () => {
     if (!navigator.geolocation) {
       setLocationMessage({
-        text: 'Geolocation is not supported by your browser. Please enter your address manually.',
+        text: 'Location is not supported by your browser. Please try another device or browser.',
         type: 'warning',
       });
       return;
     }
 
     setDetectingLocation(true);
-    setLocationMessage({
-      text: 'Requesting GPS location permission...',
-      type: 'info',
-    });
+    setLocationMessage(null);
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -298,7 +268,6 @@ export default function GoogleMapsAddressPicker({
         const lng = pos.coords.longitude;
         setDetectingLocation(false);
 
-        // Update map if Google Maps is active
         if (mapInstanceRef.current && markerInstanceRef.current && window.google?.maps) {
           const latLng = new window.google.maps.LatLng(lat, lng);
           mapInstanceRef.current.setCenter(latLng);
@@ -306,150 +275,155 @@ export default function GoogleMapsAddressPicker({
           markerInstanceRef.current.setPosition(latLng);
           reverseGeocodeGoogle(lat, lng);
         } else {
-          // Fallback reverse geocoding
           await reverseGeocodeFallback(lat, lng);
         }
       },
       (err) => {
         setDetectingLocation(false);
-        let msg = 'Unable to detect your current location. Please enter your address details manually.';
+        let msg = 'Unable to get your current location. Please allow location access and try again.';
         if (err.code === 1) {
-          msg = 'Location permission was denied. You can enter your address details manually below.';
+          msg = 'Location permission denied. Please enable location access in your browser to continue.';
         } else if (err.code === 2) {
-          msg = 'Location unavailable. You can enter your address details manually below.';
+          msg = 'Location unavailable. Please turn on GPS and try again.';
         } else if (err.code === 3) {
-          msg = 'Location detection timed out. You can enter your address details manually below.';
+          msg = 'Location request timed out. Please try again.';
         }
         setLocationMessage({ text: msg, type: 'warning' });
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
+        timeout: 12000,
         maximumAge: 30000,
       }
     );
   };
 
+  const hasCoordinates = address.latitude !== null && address.latitude !== undefined && address.longitude !== null && address.longitude !== undefined;
+  const latNum = Number(address.latitude);
+  const lngNum = Number(address.longitude);
+  const delta = 0.004;
+  const osmEmbedUrl = hasCoordinates
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${lngNum - delta}%2C${latNum - delta}%2C${lngNum + delta}%2C${latNum + delta}&layer=mapnik&marker=${latNum}%2C${lngNum}`
+    : '';
+
   return (
     <div className="space-y-4">
-      {/* Location Access Prompt Bar */}
-      <div className="p-3.5 bg-brand-50/60 border border-brand-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-brand-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Compass className="w-4 h-4 animate-spin-slow" />
-          </div>
-          <div className="space-y-0.5">
-            <span className="text-xs font-bold text-navy-950 block">Accurate Delivery Location</span>
-            <p className="text-[11px] text-gray-600">
-              Detect your coordinates for faster dispatch or search via Google Maps. Location sharing is optional.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleDetectCurrentLocation}
-          disabled={detectingLocation}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow transition shrink-0 self-start sm:self-auto disabled:opacity-60"
-        >
-          {detectingLocation ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Detecting...</span>
-            </>
-          ) : (
-            <>
-              <Navigation className="w-3.5 h-3.5" />
-              <span>Use Current Location</span>
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* Status or Alert Notification */}
-      {locationMessage && (
-        <div
-          className={`p-3 rounded-xl border text-xs flex items-center gap-2 animate-fadeIn ${
-            locationMessage.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : locationMessage.type === 'warning'
-              ? 'bg-amber-50 border-amber-200 text-amber-800'
-              : 'bg-blue-50 border-blue-200 text-blue-800'
-          }`}
-        >
-          {locationMessage.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-          ) : (
-            <AlertCircle className="w-4 h-4 shrink-0" />
-          )}
-          <span>{locationMessage.text}</span>
-        </div>
-      )}
-
-      {/* Google Places Search Box */}
-      <div>
-        <label className="block text-xs font-bold text-gray-700 mb-1">
-          Search Location / Landmark / Area (Google Maps)
-        </label>
-        <div className="relative">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Type your colony, society, street, or PIN code..."
-            className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
-          />
-        </div>
-      </div>
-
-      {/* Map Display & Draggable Pin Container */}
-      <div className="relative w-full h-48 sm:h-56 rounded-2xl overflow-hidden border border-gray-200 bg-gray-100 shadow-inner">
-        {apiKey && googleMapsReady ? (
-          <div ref={mapContainerRef} className="w-full h-full" />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-gray-50 to-gray-200">
-            <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center mb-2 shadow-sm">
-              <MapPin className="w-5 h-5 animate-bounce" />
-            </div>
+      {/* One-Click Mandatory Location Row + Map */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapPin className={`w-4 h-4 shrink-0 ${hasCoordinates ? 'text-emerald-600' : 'text-brand-600'}`} />
             <span className="text-xs font-bold text-navy-950">
-              {address.latitude && address.longitude
-                ? `GPS Captured: ${Number(address.latitude).toFixed(4)}, ${Number(address.longitude).toFixed(4)}`
-                : 'Click "Use Current Location" or Enter Details Below'}
+              Delivery Location {requireLocation && <span className="text-red-500">*</span>}
             </span>
-            <p className="text-[11px] text-gray-500 max-w-sm mt-0.5">
-              {address.latitude && address.longitude
-                ? 'Your delivery coordinates are locked for verified doorstep courier routing.'
-                : 'Draggable Google Maps marker automatically activates when GPS or API is engaged.'}
-            </p>
-            {address.latitude && address.longitude && (
-              <a
-                href={`https://www.google.com/maps?q=${address.latitude},${address.longitude}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 text-[10px] font-bold text-brand-600 hover:underline flex items-center gap-1"
-              >
-                <span>View on Google Maps</span>
-                <Navigation className="w-3 h-3" />
-              </a>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDetectCurrentLocation}
+            disabled={detectingLocation}
+            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-sm shrink-0 disabled:opacity-60 ${
+              hasCoordinates
+                ? 'bg-gray-100 hover:bg-gray-200 text-navy-950'
+                : 'bg-brand-600 hover:bg-brand-500 text-white'
+            }`}
+          >
+            {detectingLocation ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Detecting...</span>
+              </>
+            ) : (
+              <>
+                <Navigation className="w-3.5 h-3.5" />
+                <span>{hasCoordinates ? 'Update Location' : 'Use Current Location'}</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {locationMessage && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-[11px] font-medium flex items-center gap-2 ${
+              locationMessage.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : locationMessage.type === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-blue-50 border-blue-200 text-blue-800'
+            }`}
+          >
+            {locationMessage.type === 'success' ? (
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{locationMessage.text}</span>
+          </div>
+        )}
+
+        {/* Map View */}
+        {apiKey && googleMapsReady ? (
+          <div className="relative w-full h-44 sm:h-52 rounded-2xl overflow-hidden border border-gray-200 bg-gray-100">
+            <div ref={mapContainerRef} className="w-full h-full" />
+            {hasCoordinates && (
+              <div className="absolute bottom-2 left-2 bg-white/95 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-gray-200 text-[10px] font-mono text-gray-700 shadow-sm flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-brand-600" />
+                <span>
+                  {latNum.toFixed(4)}, {lngNum.toFixed(4)}
+                </span>
+              </div>
             )}
           </div>
-        )}
-
-        {/* Draggable indicator badge */}
-        {address.latitude && address.longitude && (
-          <div className="absolute bottom-2 left-2 bg-white/90 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-gray-200 text-[10px] font-mono text-gray-700 shadow-sm flex items-center gap-1">
-            <MapPin className="w-3 h-3 text-brand-600" />
-            <span>
-              {Number(address.latitude).toFixed(4)}, {Number(address.longitude).toFixed(4)}
-            </span>
+        ) : hasCoordinates ? (
+          <div className="relative w-full h-44 sm:h-48 rounded-2xl overflow-hidden border border-gray-200 bg-gray-100">
+            <iframe
+              title="Pinned Delivery Location"
+              src={osmEmbedUrl}
+              className="w-full h-full border-0"
+              loading="lazy"
+            />
+            <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+              <span className="bg-white/95 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-gray-200 text-[10px] font-mono text-gray-700 shadow-sm flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-brand-600" />
+                <span>
+                  {latNum.toFixed(4)}, {lngNum.toFixed(4)}
+                </span>
+              </span>
+              <a
+                href={`https://www.google.com/maps?q=${latNum},${lngNum}`}
+                target="_blank"
+                rel="noreferrer"
+                className="pointer-events-auto bg-white/95 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-gray-200 text-[10px] font-bold text-brand-600 hover:underline shadow-sm inline-flex items-center gap-1"
+              >
+                <span>Open in Maps</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
           </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleDetectCurrentLocation}
+            disabled={detectingLocation}
+            className="w-full py-4 px-4 rounded-2xl border border-dashed border-gray-300 hover:border-brand-400 bg-gray-50/70 hover:bg-brand-50/30 transition flex items-center justify-center gap-2 text-xs font-semibold text-gray-600 hover:text-navy-950"
+          >
+            {detectingLocation ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-brand-600" />
+                <span>Getting your location...</span>
+              </>
+            ) : (
+              <>
+                <Navigation className="w-4 h-4 text-brand-600" />
+                <span>Tap to pin your current location on map</span>
+              </>
+            )}
+          </button>
         )}
       </div>
 
-      {/* Detailed Address Fields (Always manually editable) */}
-      <div className="space-y-3 pt-2">
+      {/* Optimized Address Fields */}
+      <div className="space-y-3 pt-1">
         {showAddressTypeSelector && (
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Address Label</label>
@@ -516,7 +490,7 @@ export default function GoogleMapsAddressPicker({
               type="text"
               value={address.landmark || ''}
               onChange={(e) => updateAddress({ landmark: e.target.value })}
-              placeholder="e.g. Near DPS School / Metro Pillar 42"
+              placeholder="e.g. Near DPS School"
               className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs text-navy-950 focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
             />
           </div>

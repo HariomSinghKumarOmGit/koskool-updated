@@ -400,6 +400,16 @@ function AccountContent() {
     e.preventDefault();
     if (!editingAddress) return;
 
+    if (
+      editingAddress.latitude === null ||
+      editingAddress.latitude === undefined ||
+      editingAddress.longitude === null ||
+      editingAddress.longitude === undefined
+    ) {
+      alert('Please tap "Use Current Location" to pin your delivery location on the map.');
+      return;
+    }
+
     if (!editingAddress.name || !editingAddress.phone || !editingAddress.street_area || !editingAddress.pincode) {
       alert('Please fill out all required address fields.');
       return;
@@ -514,7 +524,12 @@ function AccountContent() {
               </div>
               <p className="text-xs text-gray-500 font-mono">
                 {user
-                  ? [user.phone, user.email].filter(Boolean).join(' • ')
+                  ? [
+                      user.phone,
+                      user.email && !user.email.endsWith('@phone.koskool.in') ? user.email : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')
                   : `${emailInput || 'No email saved yet'} ${phoneInput ? `• ${phoneInput}` : ''}`}
               </p>
               <p className="text-[11px] text-gray-400">
@@ -1409,7 +1424,7 @@ function AccountContent() {
                 {editingAddress?.id ? 'Edit Delivery Address' : 'Add New Delivery Address'}
               </h3>
               <p className="text-xs text-gray-500">
-                Detect coordinates via Google Maps or enter address details manually.
+                Pin your current location on the map and enter your delivery address details.
               </p>
             </div>
 
@@ -1419,6 +1434,7 @@ function AccountContent() {
                 onAddressChange={(updated) => setEditingAddress((prev) => ({ ...prev, ...updated }))}
                 showAddressTypeSelector
                 addressType={addressModalType}
+                requireLocation
               />
 
               <div className="flex items-center justify-between pt-4 border-t border-gray-100">

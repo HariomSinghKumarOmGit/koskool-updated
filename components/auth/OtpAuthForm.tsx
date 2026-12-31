@@ -380,10 +380,6 @@ export default function OtpAuthForm({ onSuccess, submitLabel }: OtpAuthFormProps
                 className="flex-1 bg-transparent px-3.5 py-3 text-sm text-navy-950 font-semibold tracking-wide focus:outline-none placeholder:text-gray-400 placeholder:font-normal placeholder:tracking-normal"
               />
             </div>
-            <p className="text-[11px] text-gray-500 mt-1.5 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>No password needed — we&apos;ll send a 6-digit OTP via SMS.</span>
-            </p>
           </div>
 
           <button

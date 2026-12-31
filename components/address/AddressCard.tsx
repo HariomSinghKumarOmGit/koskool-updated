@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { CustomerAddress } from '@/services/api';
-import { MapPin, Phone, User, Check, Edit2, Trash2, Star, Navigation } from 'lucide-react';
+import { MapPin, Phone, User, Check, Edit2, Trash2, Navigation } from 'lucide-react';
 
 interface AddressCardProps {
   address: CustomerAddress;
@@ -52,13 +52,6 @@ export default function AddressCard({
               ? 'Billing Address'
               : 'Shipping Address'}
           </span>
-
-          {address.is_default && (
-            <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full flex items-center gap-1">
-              <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-              <span>Default</span>
-            </span>
-          )}
         </div>
 
         {selectionMode && (
@@ -110,7 +103,6 @@ export default function AddressCard({
             <Navigation className="w-3 h-3" />
             <span>Maps: {Number(address.latitude).toFixed(4)}, {Number(address.longitude).toFixed(4)}</span>
           </a>
-          <span className="text-[10px] text-gray-400 font-mono">GPS Verified</span>
         </div>
       )}
 

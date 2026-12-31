@@ -105,9 +105,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authUser: { id: string; email?: string; email_confirmed_at?: string | null; user_metadata?: any; created_at?: string },
     forcedRole?: 'admin' | 'customer'
   ): Promise<UserProfile> => {
-    const userEmail = (authUser.email || '').toLowerCase().trim();
-    const isVerified = Boolean(authUser.email_confirmed_at);
-    let profileName = authUser.user_metadata?.name || userEmail.split('@')[0] || 'Valued Customer';
+    const rawEmail = (authUser.email || '').toLowerCase().trim();
+    const isSyntheticPhoneEmail = rawEmail.endsWith('@phone.koskool.in');
+    const userEmail = isSyntheticPhoneEmail ? '' : rawEmail;
+    const isVerified = Boolean(authUser.email_confirmed_at || authUser.user_metadata?.phone_verified);
+    let profileName = authUser.user_metadata?.name || (userEmail ? userEmail.split('@')[0] : '') || 'Valued Customer';
     let profilePhone = authUser.user_metadata?.phone || '';
     let role: 'admin' | 'customer' = forcedRole || (userEmail === 'admin@gmail.com' ? 'admin' : 'customer');
     let addresses: CustomerAddress[] = [];
@@ -192,6 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: userEmail,
       name: profileName,
       phone: profilePhone,
+      phone_verified: Boolean(authUser.user_metadata?.phone_verified),
       role,
       addresses,
       is_verified: isVerified,

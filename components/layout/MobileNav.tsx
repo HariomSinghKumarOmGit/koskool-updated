@@ -393,12 +393,6 @@ export default function MobileNav({ isOpen, onClose }: MobileNavProps) {
                 </span>
                 <span className="truncate">Bawana Factory</span>
               </a>
-
-              {/* Uniform Compliance Note */}
-              <div className="mt-2 px-2.5 py-2 rounded-xl bg-gray-50/80 border border-gray-100 flex items-center gap-2.5 text-[11.5px] text-gray-500">
-                <ShieldCheck className="w-4 h-4 text-red-600 shrink-0" />
-                <span className="truncate">100% School Uniform Compliant</span>
-              </div>
             </div>
           </div>
         </div>
