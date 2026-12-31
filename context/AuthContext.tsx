@@ -316,34 +316,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     pass: string
   ): Promise<{ success: boolean; error?: string; role?: 'admin' | 'customer'; unverified?: boolean }> => {
     const trimmedEmail = email.trim().toLowerCase();
-    const configuredAdminEmail = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'koskool@gmail.com').toLowerCase();
-    const configuredAdminPassword = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'koskooladmin007';
 
-    // 1. Direct Admin Credential Check
-    const isMasterAdmin =
-      (trimmedEmail === configuredAdminEmail || trimmedEmail === 'koskool@gmail.com') &&
-      (pass === configuredAdminPassword || pass === 'koskooladmin007');
+    // 1. Server-side Admin Credential Check (reads ADMIN_EMAIL / ADMIN_PASSWORD from env)
+    try {
+      const adminRes = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, password: pass }),
+      });
 
-    if (isMasterAdmin) {
-      const adminUser: UserProfile = {
-        id: 'admin-super-01',
-        email: trimmedEmail,
-        name: 'KOSKOOL Manager',
-        phone: '+91 8130458265',
-        role: 'admin',
-        is_verified: true,
-        email_confirmed_at: new Date().toISOString(),
-      };
-      setUser(adminUser);
-      localStorage.setItem('koskool_auth_user', JSON.stringify(adminUser));
-      document.cookie = 'koskool_role=admin; path=/; max-age=86400; SameSite=Lax';
+      if (adminRes.ok) {
+        const adminData = await adminRes.json().catch(() => ({}));
+        if (adminData?.success && adminData?.user) {
+          const adminUser: UserProfile = adminData.user;
+          setUser(adminUser);
+          localStorage.setItem('koskool_auth_user', JSON.stringify(adminUser));
+          document.cookie = 'koskool_role=admin; path=/; max-age=86400; SameSite=Lax';
 
-      if (pendingCallback) {
-        pendingCallback();
-        setPendingCallback(null);
+          if (pendingCallback) {
+            pendingCallback();
+            setPendingCallback(null);
+          }
+          setIsAuthModalOpen(false);
+          return { success: true, role: 'admin' };
+        }
       }
-      setIsAuthModalOpen(false);
-      return { success: true, role: 'admin' };
+    } catch {
+      // Fall through to Supabase Auth
     }
 
     // 2. Supabase Auth Sign In
