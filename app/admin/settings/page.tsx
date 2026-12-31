@@ -23,6 +23,7 @@ import {
   DEFAULT_SHIPPING_SETTINGS,
 } from '@/services/api';
 import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
+import ShiprocketSettingsCard from '@/components/admin/ShiprocketSettingsCard';
 
 export default function AdminSettingsPage() {
   const [supabaseConnected, setSupabaseConnected] = useState<boolean | null>(null);
@@ -272,6 +273,9 @@ export default function AdminSettingsPage() {
           </div>
         </form>
       </div>
+
+      {/* Shiprocket Auto-Shipping Integration */}
+      <ShiprocketSettingsCard />
 
       {/* Delhivery One Courier Integration (Suspended for Next Update) */}
       <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">

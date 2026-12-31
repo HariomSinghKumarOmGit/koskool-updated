@@ -174,6 +174,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/policies/cancellation" className="hover:text-white transition">
+                  Cancellation Policy
+                </Link>
+              </li>
+              <li>
                 <Link href="/policies/privacy" className="hover:text-white transition">
                   Privacy Policy
                 </Link>

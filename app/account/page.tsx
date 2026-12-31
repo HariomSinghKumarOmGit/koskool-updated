@@ -44,6 +44,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import AddressCard from '@/components/address/AddressCard';
 import GoogleMapsAddressPicker from '@/components/address/GoogleMapsAddressPicker';
+import LiveLocationCard, { LiveScanCheckpoint } from '@/components/tracking/LiveLocationCard';
 
 type TabType = 'profile' | 'addresses' | 'billing' | 'orders' | 'tracking';
 
@@ -119,6 +120,56 @@ function AccountContent() {
   const [trackingOrder, setTrackingOrder] = useState<Order | null>(null);
   const [trackingSearchInput, setTrackingSearchInput] = useState('');
   const [trackingError, setTrackingError] = useState('');
+  const [liveScans, setLiveScans] = useState<LiveScanCheckpoint[]>([]);
+  const [liveLocation, setLiveLocation] = useState<string>('');
+  const [syncingLiveTrack, setSyncingLiveTrack] = useState(false);
+
+  const syncLiveShiprocketTracking = async (ord: Order | null) => {
+    if (!ord) return;
+    const isShiprocket =
+      (ord.delivery_provider || '').toLowerCase().includes('shiprocket') ||
+      Boolean(ord.shipment_id);
+    const awb = ord.awb_number || ord.tracking_id;
+    if (!isShiprocket || (!awb && !ord.shipment_id && !ord.order_number)) {
+      setLiveScans([]);
+      setLiveLocation('');
+      return;
+    }
+    setSyncingLiveTrack(true);
+    try {
+      const qs = new URLSearchParams({ sync: 'true' });
+      if (awb) qs.set('awb', awb);
+      else if (ord.shipment_id) qs.set('shipmentId', ord.shipment_id);
+      else qs.set('orderNumber', ord.order_number);
+
+      const res = await fetch(`/api/shiprocket/track?${qs.toString()}`);
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json?.data) {
+        const t = json.data;
+        if (Array.isArray(t.activities)) setLiveScans(t.activities);
+        if (t.currentLocation) setLiveLocation(String(t.currentLocation));
+        setTrackingOrder((prev) =>
+          prev && prev.id === ord.id
+            ? {
+                ...prev,
+                status: t.mappedOrderStatus || prev.status,
+                shipment_status: t.currentStatus || prev.shipment_status,
+                courier_name: t.courierName || prev.courier_name,
+                delivery_provider: 'Shiprocket',
+                awb_number: t.awb || prev.awb_number,
+                tracking_id: t.awb || prev.tracking_id,
+                tracking_url: t.trackingUrl || prev.tracking_url,
+                estimated_delivery_date: t.etd || prev.estimated_delivery_date,
+              }
+            : prev
+        );
+      }
+    } catch {
+      // keep existing order snapshot gracefully
+    } finally {
+      setSyncingLiveTrack(false);
+    }
+  };
 
   // Profile Edit states
   const [nameInput, setNameInput] = useState('');
@@ -435,6 +486,7 @@ function AccountContent() {
     const found = await getOrderByIdOrNumber(trackingSearchInput.trim(), user?.id);
     if (found) {
       setTrackingOrder(found);
+      syncLiveShiprocketTracking(found);
     } else {
       setTrackingError(`No order found matching "${trackingSearchInput}". Please check your Order ID.`);
     }
@@ -763,7 +815,10 @@ function AccountContent() {
 
                             <button
                               type="button"
-                              onClick={() => setTrackingOrder(ord)}
+                              onClick={() => {
+                                setTrackingOrder(ord);
+                                syncLiveShiprocketTracking(ord);
+                              }}
                               className="px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs transition inline-flex items-center gap-1.5 shadow"
                             >
                               <Truck className="w-3.5 h-3.5" />
@@ -975,9 +1030,9 @@ function AccountContent() {
               <div className="space-y-6">
                 <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm space-y-4">
                   <div>
-                    <h2 className="text-base font-black text-navy-950">Manual Shipment Tracker</h2>
+                    <h2 className="text-base font-black text-navy-950">Live Shipment Tracker</h2>
                     <p className="text-xs text-gray-500">
-                      Select one of your recent orders or enter an Order ID / Tracking Number (e.g. KS-849201) to view live delivery updates.
+                      Select one of your recent orders or enter an Order ID / AWB Number (e.g. KS-849201) to view real-time hub locations and delivery updates.
                     </p>
                   </div>
 
@@ -992,6 +1047,7 @@ function AccountContent() {
                             setTrackingSearchInput(ord.order_number);
                             setTrackingError('');
                             setTrackingOrder(ord);
+                            syncLiveShiprocketTracking(ord);
                           }}
                           className={`px-3 py-1.5 rounded-xl text-[11px] font-mono font-bold border transition ${
                             trackingOrder?.id === ord.id
@@ -1079,6 +1135,15 @@ function AccountContent() {
                         )}
                       </div>
                     </div>
+
+                    {/* Live Shiprocket Location & Hub Scans */}
+                    <LiveLocationCard
+                      order={trackingOrder}
+                      liveScans={liveScans}
+                      currentLocation={liveLocation}
+                      refreshing={syncingLiveTrack}
+                      onRefresh={() => syncLiveShiprocketTracking(trackingOrder)}
+                    />
 
                     {/* Timeline */}
                     <div className="py-2">
@@ -1777,6 +1842,15 @@ function AccountContent() {
                 </div>
               </div>
             </div>
+
+            {/* Live Shiprocket Location & Hub Scans */}
+            <LiveLocationCard
+              order={trackingOrder}
+              liveScans={liveScans}
+              currentLocation={liveLocation}
+              refreshing={syncingLiveTrack}
+              onRefresh={() => syncLiveShiprocketTracking(trackingOrder)}
+            />
 
             {/* Vertical timeline */}
             <div className="py-2">

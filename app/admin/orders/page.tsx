@@ -25,6 +25,7 @@ import {
   OrderStatus,
 } from '@/services/api';
 import AdminRefreshButton from '@/components/admin/AdminRefreshButton';
+import ShiprocketOrderActions from '@/components/admin/ShiprocketOrderActions';
 import { supabase } from '@/lib/supabase';
 
 const STATUS_OPTIONS: OrderStatus[] = [
@@ -857,6 +858,15 @@ export default function AdminOrdersPage() {
 
             {modalTab === 'tracking' && (
               <div className="space-y-5">
+            <ShiprocketOrderActions
+              order={selectedOrder}
+              onUpdated={(partial) => {
+                const updated = { ...selectedOrder, ...partial };
+                setSelectedOrder(updated);
+                setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? updated : o)));
+              }}
+            />
+
             {/* 1-Click Quick Stage Bar */}
             <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-2.5">
               <div className="flex items-center justify-between">

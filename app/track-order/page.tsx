@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { getOrderByIdOrNumber, Order, OrderStatus } from '@/services/api';
 import { supabase } from '@/lib/supabase';
+import Link from 'next/link';
+import LiveLocationCard, { LiveScanCheckpoint } from '@/components/tracking/LiveLocationCard';
 
 const ORDER_STEPS: OrderStatus[] = [
   'Pending',
@@ -48,6 +50,8 @@ function TrackOrderContent() {
   const [orderNumber, setOrderNumber] = useState(initialOrderId);
   const [phone, setPhone] = useState('');
   const [orderData, setOrderData] = useState<Order | null>(null);
+  const [liveScans, setLiveScans] = useState<LiveScanCheckpoint[]>([]);
+  const [currentLocation, setCurrentLocation] = useState<string>('');
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -69,8 +73,48 @@ function TrackOrderContent() {
     }
 
     try {
-      const order = await getOrderByIdOrNumber(orderIdToTrack.trim());
+      let order = await getOrderByIdOrNumber(orderIdToTrack.trim());
       if (order) {
+        // Pull live updates from Shiprocket when this order has a Shiprocket AWB / shipment ID
+        const isShiprocketOrder =
+          (order.delivery_provider || '').toLowerCase().includes('shiprocket') ||
+          Boolean(order.shipment_id);
+        const awb = order.awb_number || order.tracking_id;
+        if (isShiprocketOrder && (awb || order.shipment_id || order.order_number)) {
+          try {
+            const qs = new URLSearchParams({ sync: 'true' });
+            if (awb) qs.set('awb', awb);
+            else if (order.shipment_id) qs.set('shipmentId', order.shipment_id);
+            else qs.set('orderNumber', order.order_number);
+            const res = await fetch(`/api/shiprocket/track?${qs.toString()}`);
+            const json = await res.json().catch(() => null);
+            if (res.ok && json?.success && json?.data) {
+              const t = json.data;
+              if (Array.isArray(t.activities)) {
+                setLiveScans(t.activities);
+              }
+              if (t.currentLocation) {
+                setCurrentLocation(String(t.currentLocation));
+              }
+              order = {
+                ...order,
+                status: t.mappedOrderStatus || order.status,
+                shipment_status: t.currentStatus || order.shipment_status,
+                courier_name: t.courierName || order.courier_name,
+                delivery_provider: 'Shiprocket',
+                awb_number: t.awb || order.awb_number,
+                tracking_id: t.awb || order.tracking_id,
+                tracking_url: t.trackingUrl || order.tracking_url,
+                estimated_delivery_date: t.etd || order.estimated_delivery_date,
+              };
+            }
+          } catch {
+            // keep Supabase order state if live tracking call fails
+          }
+        } else {
+          setLiveScans([]);
+          setCurrentLocation('');
+        }
         setOrderData(order);
         setNotFound(false);
       } else if (!silent) {
@@ -196,7 +240,7 @@ function TrackOrderContent() {
         <div className="text-center space-y-2">
           <h1 className="text-2xl sm:text-4xl font-black text-navy-950">Track Your KOSKOOL Order</h1>
           <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto">
-            Enter your order reference ID (e.g. KS-849201) to view real-time factory dispatch updates from our Bawana plant.
+            Enter your Order ID or AWB number (e.g. KS-849201) to view real-time hub locations, courier status, and delivery updates from our Bawana plant.
           </p>
         </div>
 
@@ -342,6 +386,15 @@ function TrackOrderContent() {
                   )}
                 </div>
               </div>
+
+              {/* Real-time Shiprocket Live Hub Location & Scan Checkpoints */}
+              <LiveLocationCard
+                order={orderData}
+                liveScans={liveScans}
+                currentLocation={currentLocation}
+                refreshing={refreshing}
+                onRefresh={() => trackOrder(orderData.order_number, true)}
+              />
 
               {/* GPS Coordinates link if present */}
               {orderData.latitude && orderData.longitude && (
@@ -513,6 +566,25 @@ function TrackOrderContent() {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Helpful Policies Footer Links */}
+        <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold text-gray-500">
+          <Link href="/policies/shipping" className="hover:text-brand-600 underline underline-offset-2">
+            Shipping &amp; Delivery Policy
+          </Link>
+          <span>•</span>
+          <Link href="/policies/refund" className="hover:text-brand-600 underline underline-offset-2">
+            7-Day Size Exchange &amp; Returns
+          </Link>
+          <span>•</span>
+          <Link href="/policies/cancellation" className="hover:text-brand-600 underline underline-offset-2">
+            Cancellation Policy
+          </Link>
+          <span>•</span>
+          <Link href="/policies/privacy" className="hover:text-brand-600 underline underline-offset-2">
+            Privacy Policy
+          </Link>
         </div>
       </div>
     </div>

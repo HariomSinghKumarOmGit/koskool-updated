@@ -2835,6 +2835,20 @@ async function insertOrderRowToSupabase(order: Order): Promise<{
   return { data: null, error: lastError };
 }
 
+// Track whether optional legacy order_tracking_updates table exists to prevent repeat 404 console noise
+let orderTrackingUpdatesAvailable: boolean | null = null;
+
+function markTrackingUpdatesTableIfMissing(error: any): boolean {
+  if (!error) return false;
+  const code = String(error?.code || '');
+  const msg = String(error?.message || '');
+  if (code === 'PGRST205' || /could not find the table/i.test(msg)) {
+    orderTrackingUpdatesAvailable = false;
+    return true;
+  }
+  return false;
+}
+
 export async function getOrders(params?: {
   userId?: string;
   isGuest?: boolean;
@@ -2898,21 +2912,24 @@ export async function getOrders(params?: {
         const shipMap = new Map<string, ShipmentTrackingHistoryItem[]>();
 
         if (orderIds.length > 0) {
-          try {
-            const { data: trackData } = await supabase
-              .from('order_tracking_updates')
-              .select('*')
-              .in('order_id', orderIds)
-              .order('update_time', { ascending: true });
+          if (orderTrackingUpdatesAvailable !== false) {
+            try {
+              const { data: trackData, error: trackErr } = await supabase
+                .from('order_tracking_updates')
+                .select('*')
+                .in('order_id', orderIds)
+                .order('update_time', { ascending: true });
 
-            if (trackData && trackData.length > 0) {
-              for (const tr of trackData) {
-                if (!trackMap.has(tr.order_id)) trackMap.set(tr.order_id, []);
-                trackMap.get(tr.order_id)!.push(tr);
+              if (!markTrackingUpdatesTableIfMissing(trackErr) && trackData && trackData.length > 0) {
+                orderTrackingUpdatesAvailable = true;
+                for (const tr of trackData) {
+                  if (!trackMap.has(tr.order_id)) trackMap.set(tr.order_id, []);
+                  trackMap.get(tr.order_id)!.push(tr);
+                }
               }
+            } catch {
+              // ignore if order_tracking_updates table is not yet migrated
             }
-          } catch {
-            // ignore if order_tracking_updates table is not yet migrated
           }
 
           try {
@@ -3081,17 +3098,20 @@ export async function getOrderByIdOrNumber(
       );
 
       let dbTracking: OrderTrackingUpdate[] | null = null;
-      try {
-        const { data: tracking } = await supabase
-          .from('order_tracking_updates')
-          .select('*')
-          .eq('order_id', enriched.id)
-          .order('update_time', { ascending: true });
-        if (tracking && tracking.length > 0) {
-          dbTracking = tracking;
+      if (orderTrackingUpdatesAvailable !== false) {
+        try {
+          const { data: tracking, error: trackErr } = await supabase
+            .from('order_tracking_updates')
+            .select('*')
+            .eq('order_id', enriched.id)
+            .order('update_time', { ascending: true });
+          if (!markTrackingUpdatesTableIfMissing(trackErr) && tracking && tracking.length > 0) {
+            orderTrackingUpdatesAvailable = true;
+            dbTracking = tracking;
+          }
+        } catch {
+          // ignore if order_tracking_updates table is unavailable
         }
-      } catch {
-        // ignore if order_tracking_updates table is unavailable
       }
 
       let shipHistData: ShipmentTrackingHistoryItem[] | null = null;
@@ -3319,18 +3339,105 @@ export async function createOrder(
       // ignore if order_items table/RLS unavailable
     }
 
-    // 3. Insert initial tracking update(s) into order_tracking_updates table
+    // 3. Log initial tracking history into shipment_tracking_history (and legacy table only if present)
     try {
-      await supabase.from('order_tracking_updates').insert(
+      await supabase.from('shipment_tracking_history').insert(
         initialHistory.map((h) => ({
           order_id: newOrder.id,
+          awb_number: null,
+          delivery_provider: newOrder.delivery_provider || 'Shiprocket',
           status: h.status,
-          notes: h.notes,
-          update_time: h.update_time,
+          raw_status: h.status,
+          status_location: 'Bawana Industrial Area, North West Delhi - 110039',
+          instructions: h.notes,
+          event_time: h.update_time,
         }))
       );
     } catch {
-      // ignore if order_tracking_updates table not yet migrated
+      // ignore if shipment_tracking_history unavailable
+    }
+    if (orderTrackingUpdatesAvailable !== false) {
+      try {
+        const { error: trkErr } = await supabase.from('order_tracking_updates').insert(
+          initialHistory.map((h) => ({
+            order_id: newOrder.id,
+            status: h.status,
+            notes: h.notes,
+            update_time: h.update_time,
+          }))
+        );
+        markTrackingUpdatesTableIfMissing(trkErr);
+      } catch {
+        // ignore if order_tracking_updates table not yet migrated
+      }
+    }
+  }
+
+  // 4. Zero-manual-intervention Shiprocket auto-fulfillment (Order -> Best Courier -> AWB -> Pickup)
+  // Never blocks or rolls back the customer's placed order if Shiprocket isn't configured or temporarily errors.
+  if (typeof window !== 'undefined' && !orderPayload.awb_number) {
+    try {
+      const srRes = await fetch('/api/shiprocket/auto-ship', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          auto: true,
+          orderId: newOrder.id,
+          orderNumber: newOrder.order_number,
+          orderDate: newOrder.created_at,
+          customerName: newOrder.customer_name,
+          customerEmail: newOrder.customer_email,
+          customerPhone: newOrder.customer_phone,
+          deliveryAddress: newOrder.delivery_address,
+          address2: shippingSnap?.landmark || '',
+          city: newOrder.city,
+          state: newOrder.state,
+          pincode: newOrder.pincode,
+          paymentMethod: newOrder.payment_method,
+          items: newOrder.items,
+          subtotal: newOrder.subtotal,
+          discountAmount: newOrder.discount_amount,
+          shippingCost: newOrder.shipping_cost,
+          totalAmount: newOrder.total_amount,
+          promoCode: newOrder.promo_code,
+        }),
+      });
+      const srJson = await srRes.json().catch(() => null);
+      if (srRes.ok && srJson?.success && srJson?.data) {
+        const d = srJson.data;
+        newOrder.delivery_provider = 'Shiprocket';
+        newOrder.courier_name = d.courierName || 'Shiprocket';
+        if (d.shipmentId) newOrder.shipment_id = String(d.shipmentId);
+        if (d.awbCode) {
+          newOrder.awb_number = d.awbCode;
+          newOrder.tracking_id = d.awbCode;
+        }
+        if (d.trackingUrl) newOrder.tracking_url = d.trackingUrl;
+        if (d.estimatedDeliveryDate) newOrder.estimated_delivery_date = d.estimatedDeliveryDate;
+        if (d.shipmentStatus) newOrder.shipment_status = d.shipmentStatus;
+        if (d.mappedOrderStatus) newOrder.status = d.mappedOrderStatus;
+        const autoNote = d.awbCode
+          ? `Auto-shipped via Shiprocket (${d.courierName || 'Courier'}) • AWB: ${d.awbCode}${
+              d.pickupScheduledDate ? ` • Pickup: ${d.pickupScheduledDate}` : ''
+            }.`
+          : `Shiprocket order created (Shipment ID: ${d.shipmentId || 'Pending'}).`;
+        newOrder.tracking_notes = autoNote;
+        newOrder.tracking_history = [
+          ...(newOrder.tracking_history || []),
+          {
+            id: `trk-sr-${Date.now()}`,
+            order_id: newOrder.id,
+            status: newOrder.status,
+            courier_name: newOrder.courier_name,
+            tracking_id: newOrder.awb_number || newOrder.shipment_id,
+            notes: autoNote,
+            update_time: new Date().toISOString(),
+            created_at: new Date().toISOString(),
+          },
+        ];
+      }
+    } catch (srErr) {
+      console.warn('Shiprocket auto-ship skipped/deferred:', srErr);
     }
   }
 
@@ -4177,7 +4284,7 @@ export interface HeroSlide {
 export const DEFAULT_HERO_SLIDES: HeroSlide[] = [
   {
     id: 1,
-    desktopImage: '/images/banners/hb1-desktop.jpg',
+    desktopImage: '/images/banners/hb1-desktop.jpg?v=20261231',
     mobileImage: '/images/banners/hb1-mobile.jpg?v=20261231',
     badge: 'KOSKOOL OFFICIAL',
     title: 'Ready for Every School Day',
@@ -4262,6 +4369,7 @@ const LEGACY_WING_LINK_RE = /\/collections\/(kindergarten|middle-wing|senior-win
 const LEGACY_NON_SHOE_TEXT_RE = /\b(accessories|accessory|bags?|backpacks?)\b/i;
 
 const BANNER_VERSION_MAP: Record<string, string> = {
+  '/images/banners/hb1-desktop.jpg': '/images/banners/hb1-desktop.jpg?v=20261231',
   '/images/banners/hb1-mobile.jpg': '/images/banners/hb1-mobile.jpg?v=20261231',
 };
 

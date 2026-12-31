@@ -132,6 +132,63 @@ export default function CheckoutPage() {
   const [resendingEmail, setResendingEmail] = useState(false);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
 
+  // Live Shiprocket Pincode Serviceability Preview
+  const [serviceability, setServiceability] = useState<{
+    loading: boolean;
+    pincode: string;
+    serviceable?: boolean;
+    codAvailable?: boolean;
+    fastestEtd?: string;
+    courierName?: string;
+    remarks?: string;
+  } | null>(null);
+
+  const activePin = (() => {
+    if (!showNewShippingPicker && selectedShippingAddressId) {
+      const sel = savedAddresses.find((a) => a.id === selectedShippingAddressId);
+      return String(sel?.pincode || '').replace(/\D/g, '').slice(0, 6);
+    }
+    return String(newShippingAddress.pincode || '').replace(/\D/g, '').slice(0, 6);
+  })();
+
+  useEffect(() => {
+    if (!/^\d{6}$/.test(activePin)) {
+      setServiceability(null);
+      return;
+    }
+    let cancelled = false;
+    setServiceability({ loading: true, pincode: activePin });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/shiprocket/serviceability?pincode=${activePin}&cod=${paymentMethod === 'cod' ? '1' : '0'}`
+        );
+        const json = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok && json?.success && json?.data) {
+          const d = json.data;
+          setServiceability({
+            loading: false,
+            pincode: activePin,
+            serviceable: Boolean(d.serviceable),
+            codAvailable: Boolean(d.codAvailable),
+            fastestEtd: d.fastestEtd || '',
+            courierName: d.recommendedCourierName || '',
+            remarks: d.remarks || '',
+          });
+        } else {
+          setServiceability(null);
+        }
+      } catch {
+        if (!cancelled) setServiceability(null);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activePin, paymentMethod]);
+
   // Prompt sign-in if an unauthenticated user lands on /checkout directly
   useEffect(() => {
     if (!isLoading && !user && !orderPlaced) {
@@ -857,7 +914,7 @@ export default function CheckoutPage() {
           </div>
 
           <p className="text-xs text-gray-600 leading-relaxed">
-            Your order &amp; delivery tracking have been saved to your account under <strong>My Orders</strong>. Dispatches occur manually from Sector 2, Bawana Industrial Area, Delhi.
+            Your order &amp; live tracking have been saved under <strong>My Orders</strong>. It is automatically queued for Shiprocket courier dispatch from Sector 2, Bawana Industrial Area, Delhi.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
@@ -866,7 +923,7 @@ export default function CheckoutPage() {
               className="inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold py-3.5 px-6 rounded-xl shadow transition"
             >
               <Truck className="w-4 h-4" />
-              <span>Track Dispatch</span>
+              <span>Track Live Location</span>
             </Link>
 
             <Link
@@ -874,6 +931,20 @@ export default function CheckoutPage() {
               className="inline-flex items-center justify-center bg-gray-100 hover:bg-gray-200 text-navy-950 text-xs font-bold py-3.5 px-6 rounded-xl transition"
             >
               View in My Orders
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] font-bold text-gray-500 pt-1">
+            <Link href="/policies/shipping" className="hover:text-brand-600 underline underline-offset-2">
+              Shipping Policy
+            </Link>
+            <span>•</span>
+            <Link href="/policies/refund" className="hover:text-brand-600 underline underline-offset-2">
+              Size Exchange &amp; Returns
+            </Link>
+            <span>•</span>
+            <Link href="/policies/cancellation" className="hover:text-brand-600 underline underline-offset-2">
+              Cancellation Policy
             </Link>
           </div>
         </div>
@@ -1110,6 +1181,30 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               )}
+
+              {serviceability && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                    serviceability.loading
+                      ? 'bg-gray-50 border-gray-200 text-gray-600'
+                      : serviceability.serviceable
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    {serviceability.loading
+                      ? `Checking delivery availability for ${serviceability.pincode}...`
+                      : serviceability.serviceable
+                      ? `Delivery available to ${serviceability.pincode}${
+                          serviceability.fastestEtd ? ` • Est. by ${serviceability.fastestEtd}` : ''
+                        }${serviceability.codAvailable ? ' • COD & Prepaid' : ' • Prepaid only'}`
+                      : serviceability.remarks ||
+                        `PIN ${serviceability.pincode} may have limited courier availability.`}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1287,6 +1382,26 @@ export default function CheckoutPage() {
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            <p className="text-center text-[11px] text-gray-500 leading-relaxed">
+              By placing this order, you agree to our{' '}
+              <Link href="/policies/shipping" className="font-bold text-navy-950 underline underline-offset-2 hover:text-brand-600">
+                Shipping Policy
+              </Link>
+              ,{' '}
+              <Link href="/policies/refund" className="font-bold text-navy-950 underline underline-offset-2 hover:text-brand-600">
+                7-Day Exchange Policy
+              </Link>
+              ,{' '}
+              <Link href="/policies/cancellation" className="font-bold text-navy-950 underline underline-offset-2 hover:text-brand-600">
+                Cancellation Policy
+              </Link>{' '}
+              &amp;{' '}
+              <Link href="/policies/terms" className="font-bold text-navy-950 underline underline-offset-2 hover:text-brand-600">
+                Terms
+              </Link>
+              .
+            </p>
           </div>
         </form>
       </div>
