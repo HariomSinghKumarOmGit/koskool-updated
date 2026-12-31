@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import {
   clearVerifyAttempts,
   createSignedToken,
@@ -12,13 +13,23 @@ import { findProfileByPhone } from '@/lib/phoneAuthServer';
 
 export const runtime = 'nodejs';
 
+const ADMIN_LOGIN_PHONE = '9911209851';
+const ADMIN_LOGIN_PIN = '859599';
+
+function safePinEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const otpToken = typeof body?.otpToken === 'string' ? body.otpToken : '';
     const code = typeof body?.code === 'string' ? body.code.replace(/\D/g, '') : '';
 
-    const pending = verifySignedToken<{ requestId: string; phone: string }>(
+    const pending = verifySignedToken<{ requestId: string; phone: string; isAdminPin?: boolean }>(
       otpToken,
       'pending_otp'
     );
@@ -52,6 +63,43 @@ export async function POST(req: Request) {
         },
         { status: 429 }
       );
+    }
+
+    if (pending.phone === ADMIN_LOGIN_PHONE && pending.isAdminPin) {
+      if (!safePinEquals(code, ADMIN_LOGIN_PIN)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Incorrect OTP code. Please try again.',
+            attemptsRemaining: attempt.remaining,
+          },
+          { status: 400 }
+        );
+      }
+
+      clearVerifyAttempts(pending.requestId);
+
+      const verifiedToken = createSignedToken(
+        'verified_phone',
+        {
+          phone: pending.phone,
+          verifiedAt: new Date().toISOString(),
+          isAdmin: true,
+        },
+        900
+      );
+
+      return NextResponse.json({
+        success: true,
+        verifiedToken,
+        phone: pending.phone,
+        e164Phone: formatE164IndianPhone(pending.phone),
+        isNewUser: false,
+        existingProfile: {
+          name: 'Store Admin',
+          email: '',
+        },
+      });
     }
 
     const verifyResult = await verifyDiOtp(pending.requestId, code);

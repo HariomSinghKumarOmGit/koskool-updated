@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    const verified = verifySignedToken<{ phone: string; verifiedAt: string }>(
+    const verified = verifySignedToken<{ phone: string; verifiedAt: string; isAdmin?: boolean }>(
       verifiedToken,
       'verified_phone'
     );
@@ -41,11 +41,21 @@ export async function POST(req: Request) {
       );
     }
 
-    const { user, supabaseSession } = await createOrLoadPhoneUser({
+    const isAdminPinSession = Boolean(verified.isAdmin && verified.phone === '9911209851');
+
+    const { user: loadedUser, supabaseSession } = await createOrLoadPhoneUser({
       phone10: verified.phone,
-      name: name || undefined,
+      name: name || (isAdminPinSession ? 'Store Admin' : undefined),
       email: email || undefined,
     });
+
+    const user = isAdminPinSession
+      ? {
+          ...loadedUser,
+          role: 'admin' as const,
+          name: loadedUser.name && loadedUser.name !== 'KOSKOOL Customer' ? loadedUser.name : 'Store Admin',
+        }
+      : loadedUser;
 
     const sessionToken = createSignedToken(
       'session',

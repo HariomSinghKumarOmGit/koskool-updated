@@ -13,6 +13,8 @@ import {
 
 export const runtime = 'nodejs';
 
+const ADMIN_LOGIN_PHONE = '9911209851';
+
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -39,6 +41,27 @@ export async function POST(req: Request) {
         },
         { status: 429 }
       );
+    }
+
+    if (phone10 === ADMIN_LOGIN_PHONE) {
+      const otpToken = createSignedToken(
+        'pending_otp',
+        {
+          requestId: 'admin_pin_login',
+          phone: phone10,
+          isAdminPin: true,
+        },
+        600
+      );
+
+      return NextResponse.json({
+        success: true,
+        otpToken,
+        phone: phone10,
+        formattedPhone: formatDisplayIndianPhone(phone10),
+        digits: OTP_DIGITS,
+        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      });
     }
 
     const result = await sendDiOtp(phone10);
