@@ -6,6 +6,7 @@ import {
   verifySignedToken,
 } from '@/lib/diotp';
 import { createOrLoadPhoneUser } from '@/lib/phoneAuthServer';
+import { findAdminById } from '@/lib/adminAuth';
 
 export const runtime = 'nodejs';
 
@@ -16,10 +17,12 @@ export async function POST(req: Request) {
     const name = typeof body?.name === 'string' ? body.name.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    const verified = verifySignedToken<{ phone: string; verifiedAt: string; isAdmin?: boolean }>(
-      verifiedToken,
-      'verified_phone'
-    );
+    const verified = verifySignedToken<{
+      phone: string;
+      verifiedAt: string;
+      isAdmin?: boolean;
+      adminSlot?: number;
+    }>(verifiedToken, 'verified_phone');
 
     if (!verified?.phone) {
       return NextResponse.json(
@@ -41,19 +44,23 @@ export async function POST(req: Request) {
       );
     }
 
-    const isAdminPinSession = Boolean(verified.isAdmin && verified.phone === '9911209851');
+    const matchedAdmin = verified.isAdmin ? findAdminById(verified.phone) : null;
+    const isAdminPinSession = Boolean(matchedAdmin);
 
     const { user: loadedUser, supabaseSession } = await createOrLoadPhoneUser({
       phone10: verified.phone,
-      name: name || (isAdminPinSession ? 'Store Admin' : undefined),
+      name: name || (matchedAdmin ? `Admin ${matchedAdmin.slot}` : undefined),
       email: email || undefined,
     });
 
-    const user = isAdminPinSession
+    const user = isAdminPinSession && matchedAdmin
       ? {
           ...loadedUser,
           role: 'admin' as const,
-          name: loadedUser.name && loadedUser.name !== 'KOSKOOL Customer' ? loadedUser.name : 'Store Admin',
+          name:
+            loadedUser.name && loadedUser.name !== 'KOSKOOL Customer'
+              ? loadedUser.name
+              : `Admin ${matchedAdmin.slot}`,
         }
       : loadedUser;
 

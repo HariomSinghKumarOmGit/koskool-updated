@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import crypto from 'crypto';
 import {
   clearVerifyAttempts,
   createSignedToken,
@@ -10,18 +9,9 @@ import {
   verifySignedToken,
 } from '@/lib/diotp';
 import { findProfileByPhone } from '@/lib/phoneAuthServer';
+import { verifyAdminPin } from '@/lib/adminAuth';
 
 export const runtime = 'nodejs';
-
-const ADMIN_LOGIN_PHONE = '9911209851';
-const ADMIN_LOGIN_PIN = '859599';
-
-function safePinEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
 
 export async function POST(req: Request) {
   try {
@@ -29,10 +19,12 @@ export async function POST(req: Request) {
     const otpToken = typeof body?.otpToken === 'string' ? body.otpToken : '';
     const code = typeof body?.code === 'string' ? body.code.replace(/\D/g, '') : '';
 
-    const pending = verifySignedToken<{ requestId: string; phone: string; isAdminPin?: boolean }>(
-      otpToken,
-      'pending_otp'
-    );
+    const pending = verifySignedToken<{
+      requestId: string;
+      phone: string;
+      isAdminPin?: boolean;
+      adminSlot?: number;
+    }>(otpToken, 'pending_otp');
 
     if (!pending?.requestId || !pending?.phone) {
       return NextResponse.json(
@@ -65,12 +57,13 @@ export async function POST(req: Request) {
       );
     }
 
-    if (pending.phone === ADMIN_LOGIN_PHONE && pending.isAdminPin) {
-      if (!safePinEquals(code, ADMIN_LOGIN_PIN)) {
+    if (pending.isAdminPin) {
+      const verifiedAdmin = verifyAdminPin(pending.phone, code);
+      if (!verifiedAdmin) {
         return NextResponse.json(
           {
             success: false,
-            error: 'Incorrect OTP code. Please try again.',
+            error: 'Incorrect PIN. Please try again.',
             attemptsRemaining: attempt.remaining,
           },
           { status: 400 }
@@ -82,9 +75,10 @@ export async function POST(req: Request) {
       const verifiedToken = createSignedToken(
         'verified_phone',
         {
-          phone: pending.phone,
+          phone: verifiedAdmin.id,
           verifiedAt: new Date().toISOString(),
           isAdmin: true,
+          adminSlot: verifiedAdmin.slot,
         },
         900
       );
@@ -92,11 +86,11 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         verifiedToken,
-        phone: pending.phone,
-        e164Phone: formatE164IndianPhone(pending.phone),
+        phone: verifiedAdmin.id,
+        e164Phone: formatE164IndianPhone(verifiedAdmin.id),
         isNewUser: false,
         existingProfile: {
-          name: 'Store Admin',
+          name: `Admin ${verifiedAdmin.slot}`,
           email: '',
         },
       });

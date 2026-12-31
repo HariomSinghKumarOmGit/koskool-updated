@@ -79,7 +79,7 @@ export default function OtpAuthForm({ onSuccess, submitLabel }: OtpAuthFormProps
 
   const sendOtpRequest = async (isResend = false) => {
     const cleanPhone = sanitizePhoneInput(phone);
-    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+    if (!/^[6-9]\d{9}$/.test(cleanPhone) && !/^000\d{7}$/.test(cleanPhone)) {
       setError('Please enter a valid 10-digit Indian mobile number.');
       return;
     }

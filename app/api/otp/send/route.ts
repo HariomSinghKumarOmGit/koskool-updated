@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import {
   checkOtpSendRateLimit,
   createSignedToken,
@@ -10,14 +11,38 @@ import {
   recordOtpSend,
   sendDiOtp,
 } from '@/lib/diotp';
+import { findAdminById } from '@/lib/adminAuth';
 
 export const runtime = 'nodejs';
-
-const ADMIN_LOGIN_PHONE = '9911209851';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
+    const rawDigits = typeof body?.phone === 'string' ? body.phone.replace(/\D/g, '') : '';
+
+    const admin = findAdminById(rawDigits);
+    if (admin) {
+      const otpToken = createSignedToken(
+        'pending_otp',
+        {
+          requestId: `admin_pin_${admin.slot}_${crypto.randomUUID()}`,
+          phone: admin.id,
+          isAdminPin: true,
+          adminSlot: admin.slot,
+        },
+        600
+      );
+
+      return NextResponse.json({
+        success: true,
+        otpToken,
+        phone: admin.id,
+        formattedPhone: formatDisplayIndianPhone(admin.id),
+        digits: OTP_DIGITS,
+        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+      });
+    }
+
     const phone10 = normalizeIndianPhone(body?.phone);
 
     if (!phone10) {
@@ -41,27 +66,6 @@ export async function POST(req: Request) {
         },
         { status: 429 }
       );
-    }
-
-    if (phone10 === ADMIN_LOGIN_PHONE) {
-      const otpToken = createSignedToken(
-        'pending_otp',
-        {
-          requestId: 'admin_pin_login',
-          phone: phone10,
-          isAdminPin: true,
-        },
-        600
-      );
-
-      return NextResponse.json({
-        success: true,
-        otpToken,
-        phone: phone10,
-        formattedPhone: formatDisplayIndianPhone(phone10),
-        digits: OTP_DIGITS,
-        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-      });
     }
 
     const result = await sendDiOtp(phone10);

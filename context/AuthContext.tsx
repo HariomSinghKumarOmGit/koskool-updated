@@ -316,13 +316,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     pass: string
   ): Promise<{ success: boolean; error?: string; role?: 'admin' | 'customer'; unverified?: boolean }> => {
     const trimmedEmail = email.trim().toLowerCase();
-    const configuredAdminEmail = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'admin@gmail.com').toLowerCase();
-    const configuredAdminPassword = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'admin';
+    const configuredAdminEmail = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || 'koskool@gmail.com').toLowerCase();
+    const configuredAdminPassword = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'koskooladmin007';
 
     // 1. Direct Admin Credential Check
     const isMasterAdmin =
-      (trimmedEmail === configuredAdminEmail || trimmedEmail === 'admin@gmail.com') &&
-      (pass === configuredAdminPassword || pass === 'admin');
+      (trimmedEmail === configuredAdminEmail || trimmedEmail === 'koskool@gmail.com') &&
+      (pass === configuredAdminPassword || pass === 'koskooladmin007');
 
     if (isMasterAdmin) {
       const adminUser: UserProfile = {

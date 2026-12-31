@@ -71,7 +71,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (!isLoading && !isAdmin && !isLoginPage) {
-      router.replace(`/account/login?redirect=${encodeURIComponent(pathname)}`);
+      router.replace(`/admin/login?redirect=${encodeURIComponent(pathname)}`);
     }
   }, [isAdmin, isLoading, isLoginPage, pathname, router]);
 
@@ -105,7 +105,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </p>
           <div className="pt-2">
             <Link
-              href={`/account/login?redirect=${encodeURIComponent(pathname)}`}
+              href={`/admin/login?redirect=${encodeURIComponent(pathname)}`}
               className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs rounded-xl shadow transition"
             >
               Sign In
