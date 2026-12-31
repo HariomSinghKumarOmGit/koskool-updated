@@ -280,10 +280,10 @@ export default function Navbar() {
                 <Link
                   href="/login"
                   className="flex items-center gap-1.5 p-2 sm:p-2.5 md:py-1.5 md:px-3 rounded-full text-navy-900 md:bg-gray-100 hover:bg-gray-100 md:hover:bg-gray-200 text-navy-950 text-xs font-bold transition"
-                  aria-label="Account"
+                  aria-label="Login"
                 >
                   <User className="w-5 h-5 md:w-3.5 md:h-3.5 text-navy-600" />
-                  <span className="hidden md:inline">Account</span>
+                  <span className="hidden md:inline">Login</span>
                 </Link>
               )}
 
